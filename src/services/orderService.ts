@@ -17,7 +17,7 @@ export interface PrintShop {
  latitude?: number | null;
  longitude?: number | null;
  shop_photo_url?: string | null;
- pricing_matrix?: any;
+ pricing_matrix?: unknown;
  availability_override?: boolean;
  opens_at?: string;
  closes_at?: string;

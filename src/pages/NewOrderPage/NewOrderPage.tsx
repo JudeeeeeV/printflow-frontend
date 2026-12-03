@@ -1,3 +1,4 @@
+import { estimatePrint } from '../../services/shopPricing';
 // src/pages/NewOrderPage/NewOrderPage.tsx
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -188,18 +189,7 @@ export const NewOrderPage: React.FC = () => {
 
     const updateEstimate = (shopId: string, size: string, mode: string, pCount: number) => {
         const shop = shops.find(s => s.id === shopId);
-        let base = 3.00;
-        let addon = 0.00;
-        if (shop && shop.pricing_matrix) {
-            base = shop.pricing_matrix.paper_sizes?.[size] ?? 3.00;
-            addon = shop.pricing_matrix.color_mode_multipliers?.[mode] ?? 0.00;
-        }
-        setEstimate({
-            total: (base + addon) * pCount * copies,
-            pageCount: pCount,
-            basePrice: base,
-            colorAdditive: addon
-        });
+        setEstimate(shop ? estimatePrint(shop.pricing_matrix, size, mode, pCount, copies) : null);
     };
 
     useEffect(() => {

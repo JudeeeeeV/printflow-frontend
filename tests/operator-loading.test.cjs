@@ -109,6 +109,20 @@ test('shop directory requests overlap and remain cached for only 30 seconds', as
   assert.equal(calls, 2);
 });
 
+test('a request started before a pricing change cannot restore stale directory data', async () => {
+  const old = deferred(), fresh = [{ id: 'shop', pricing_matrix: { paper_sizes: { A4: 4 } } }];
+  let calls = 0;
+  const { shopService } = loadModule('shopService.ts', {
+    './apiClient': { apiClient: () => ++calls === 1 ? old.promise : Promise.resolve(fresh) },
+  });
+  const pending = shopService.getShops();
+  shopService.invalidateShops();
+  assert.equal(await shopService.getShops(), fresh);
+  old.resolve([]); await pending;
+  assert.equal(await shopService.getShops(), fresh);
+  assert.equal(calls, 2);
+});
+
 test('shop directory failures allow retries and empty lists are cached', async () => {
   let calls = 0;
   const { shopService } = loadModule('shopService.ts', {

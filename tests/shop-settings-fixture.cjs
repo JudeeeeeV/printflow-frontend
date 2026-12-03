@@ -69,8 +69,13 @@ function createSettingsFixture(options = {}) {
   };
   const service = {
     getMyShop: async () => { reads++; if (options.readPending) await options.readPending.promise; if (options.readError?.()) throw new Error('offline'); return { ...state }; },
-    updateSettings: payload => mutate('name' in payload ? 'details' : 'latitude' in payload ? 'pickup' : 'gcash_number' in payload ? 'qr' : 'availability', payload, () => {
+    invalidateShops() {},
+    updateSettings: payload => mutate('name' in payload ? 'details' : 'latitude' in payload ? 'pickup' : 'gcash_number' in payload ? 'qr' : 'pricing' in payload ? 'pricing' : 'availability', payload, () => {
       Object.assign(state, payload);
+      if (payload.pricing) {
+        const { short, a4, long, color_addon } = payload.pricing;
+        state.pricing_matrix = { paper_sizes: { SHORT: short, A4: a4, LONG: long }, color_mode_multipliers: { COLOR: color_addon, BLACK_AND_WHITE: 0 } };
+      }
       for (const key of ['name', 'location', 'description']) if (typeof state[key] === 'string') state[key] = state[key].trim();
       return { ...state };
     }),
@@ -86,6 +91,7 @@ function createSettingsFixture(options = {}) {
     'framer-motion': { AnimatePresence: 'presence', motion: { div: 'motion-div' }, useReducedMotion: () => false },
     'react-router-dom': { useBlocker: predicate => { shouldBlock = predicate; return blocker; }, useOutletContext: () => ({ registerLogoutGuard }) },
     '../../services/shopService': { shopService: service },
+    '../../services/shopPricing': require('../src/services/shopPricing.ts'),
     '../../hooks/useDataEvents': { useDataEvents: () => {} },
     '../../components/maps/ShopPhotoUpload': { ShopPhotoUpload: 'photo-editor' },
     '../../components/settings/ShopGcashQrForm': { ShopGcashQrForm: 'qr-editor' },

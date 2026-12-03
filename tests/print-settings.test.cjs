@@ -52,12 +52,12 @@ function fixture(kind = 'new', busy = false, draftOverrides = {}, options = {}) 
     submitDraftChanges: async (...args) => { calls.push(['submitDraft', ...args]); return { orderId: 'draft' }; },
     getOperation: async () => { operationReads++; return operationStatus(); }, deleteDraft: async (...args) => calls.push(['delete', ...args]) };
   const markers = { ShopSelector: () => null, FileUploadZone: () => null, SubmissionStatus: () => null, MobileActionBar: () => null };
-  const mocks = { react, 'react/jsx-runtime': runtime, '@carbon/icons-react': { ArrowLeft: component, Document: component },
-    '../../services/orderService': { orderService: services }, '../../services/shopService': { shopService: { getShops: async () => [shop] } },
+  const mocks = { '../../services/shopPricing': require('../src/services/shopPricing.ts'), react, 'react/jsx-runtime': runtime, '@carbon/icons-react': { ArrowLeft: component, Document: component },
+    '../../services/orderService': { orderService: services }, '../../services/shopService': { shopService: { invalidateShops() {}, getShops: async () => options.shops || [shop] } },
     '../../services/apiClient': { apiClient: async () => ({}), invalidateApiCache: () => cacheInvalidations++, clearAuthTokens() {} },
     '../../components/orders/SubmissionStatus': markers, '../orders/SubmissionStatus': markers,
     '../../components/orders/MobileActionBar': markers, '../orders/MobileActionBar': markers,
-    '../../hooks/useDataEvents': { useDataEvents: () => {} },
+    '../../hooks/useDataEvents': { useDataEvents: (resources, callback) => { if (resources.includes('shops')) options.refreshShop = callback; } },
     'react-router-dom': { useNavigate: () => target => navigation.push(target), useSearchParams: () => [new URLSearchParams(), () => {}] },
     '../../components/orders/ShopSelector/ShopSelector': markers, '../orders/ShopSelector/ShopSelector': markers,
     '../../components/orders/FileUploadZone/FileUploadZone': markers, '../orders/FileUploadZone/FileUploadZone': markers,
@@ -143,7 +143,8 @@ test('saved draft fields are not restored over a newer version of the draft', ()
 test('new-order estimate and submissions carry selected orientation and copies', async () => {
   const f = fixture(); await f.flush(); f.selectShop(); await f.selectFile();
   f.summary().setOrderName('New order'); f.summary().setOrientation('LANDSCAPE'); f.summary().setCopies(3); f.summary().setPrintColorMode('COLOR'); f.render();
-  assert.equal(f.summary().estimate.total,72);
+  assert.equal(f.summary().paperSize, 'SHORT');
+  assert.equal(f.summary().estimate.total,60); // (Short 2 + Color 3) x 4 pages x 3 copies
   assert.equal(f.summary().estimate.pageCount,4);
   assert.equal(f.summary().isReady,true);
   await f.summary().onSubmit();
@@ -335,3 +336,14 @@ for (const kind of ['new','edit']) {
     assert.ok(text(f.tree()).includes('newer.pdf')); assert.ok(!text(f.tree()).includes('older.pdf'));
   });
 }
+
+test('a shop update reprices the open student form with the published decimal rates', async () => {
+  const options = {};
+  const f = fixture('new', false, {}, options); await f.flush(); f.selectShop(); await f.selectFile();
+  f.summary().setPrintColorMode('COLOR'); f.summary().setCopies(2); f.render();
+  assert.equal(f.summary().estimate.total, 40);
+  options.shops = [{ ...shop, pricing_matrix: { paper_sizes: { SHORT: '2.25' }, color_mode_multipliers: { COLOR: 0.5 } } }];
+  options.refreshShop(); f.render(); await f.flush();
+  assert.equal(f.summary().estimate.total, 22);
+  f.unmount();
+});

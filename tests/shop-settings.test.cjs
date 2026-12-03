@@ -274,7 +274,31 @@ test('photo editor delegates selection and cancellation without a separate uploa
 test('uses one outer form and orders grouped cards consistently', async () => {
   const f = createSettingsFixture(); await f.flush();
   assert.equal(nodes(f.tree()).filter(node => node.type === 'form').length, 1);
-  assert.deepEqual(nodes(f.tree()).filter(node => node.type === 'section' || node.type === 'photo-editor' || node.type === 'qr-editor').map(node => node.props.id || node.type), ['settings-details', 'settings-pickup', 'photo-editor', 'settings-availability', 'qr-editor']);
+  assert.deepEqual(nodes(f.tree()).filter(node => node.type === 'section' || node.type === 'photo-editor' || node.type === 'qr-editor').map(node => node.props.id || node.type), ['settings-details', 'settings-pickup', 'photo-editor', 'settings-availability', 'settings-pricing', 'qr-editor']);
   for (const card of nodes(f.tree()).filter(node => node.type === 'section')) assert.match(card.props.className, /border border-black/);
   f.unmount();
+});
+
+test('stages print rates, validates amounts, retries saving, and restores defaults', async () => {
+  const f = createSettingsFixture(); await f.flush();
+  assert.equal(f.field('price-short').props.value, '2');
+  f.edit('price-short', ''); await f.save(); await f.flush();
+  assert.equal(f.calls.length, 0);
+  assert.match(f.contents(), /two decimal places/);
+  f.edit('price-short', '2.55'); f.edit('price-color_addon', '0');
+  f.failures.pricing = 'offline'; await f.save(); await f.flush();
+  assert.equal(f.field('price-short').props.value, '2.55');
+  assert.ok(f.button('Save Changes'));
+  delete f.failures.pricing; await f.save(); await f.flush();
+  assert.deepEqual({ ...f.calls.at(-1).payload.pricing }, { short: 2.55, a4: 3, long: 4, color_addon: 0 });
+  assert.equal(f.button('Save Changes'), undefined);
+  f.unmount();
+  const reopened = createSettingsFixture({ state: f.state }); await reopened.flush();
+  assert.equal(reopened.field('price-short').props.value, '2.55');
+  reopened.button('Restore defaults').props.onClick(); reopened.render();
+  assert.equal(reopened.calls.length, 0);
+  reopened.navigate('/shop-dashboard'); assert.ok(reopened.navigationModal());
+  await reopened.save(); await reopened.flush();
+  assert.equal(reopened.state.pricing_matrix.color_mode_multipliers.COLOR, 3);
+  reopened.unmount();
 });

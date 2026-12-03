@@ -1,3 +1,4 @@
+import { estimatePrint } from '../../services/shopPricing';
 import React, { useRef, useState } from 'react';
 import { ArrowLeft, Document } from '@carbon/icons-react';
 import { ShopSelector } from '../orders/ShopSelector/ShopSelector';
@@ -130,19 +131,7 @@ export const EditDraftPanel: React.FC<EditDraftPanelProps> = ({ draft, shops, on
  if (!selectedShopId || !hasFile || !validationResult?.passed) return null;
 
  const shop = shops.find(candidate => candidate.id === selectedShopId);
- let base = 3.00;
- let addon = 0.00;
- if (shop?.pricing_matrix) {
- base = shop.pricing_matrix.paper_sizes?.[paperSize] ?? 3.00;
- addon = shop.pricing_matrix.color_mode_multipliers?.[printColorMode] ?? 0.00;
- }
-
- return {
- total: (base + addon) * pageCount * copies,
- pageCount,
- basePrice: base,
- colorAdditive: addon,
- };
+ return shop ? estimatePrint(shop.pricing_matrix, paperSize, printColorMode, pageCount, copies) : null;
  }, [copies, hasFile, pageCount, paperSize, printColorMode, selectedShopId, shops, validationResult?.passed]);
 
  const replacementPreviewKind = newFile ? getPreviewKind(newFile.name, newFile.type) : 'document';

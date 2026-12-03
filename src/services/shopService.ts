@@ -1,3 +1,4 @@
+import type { ShopPrices } from './shopPricing';
 import { apiClient } from './apiClient';
 import type { PrintShop } from './orderService';
 
@@ -13,7 +14,7 @@ export type ShopSettingsValues = {
  opens_at: string;
  closes_at: string;
 };
-type MyShop = GcashQr & Partial<ShopSettingsValues> & {
+type MyShop = { pricing_matrix?: unknown } & GcashQr & Partial<ShopSettingsValues> & {
  id: string;
  name: string;
  status: string;
@@ -33,6 +34,7 @@ let cachedShops: { shops: PrintShop[]; expiresAt: number } | null = null;
 export const shopService = {
  invalidateShops(): void {
  cachedShops = null;
+ pendingShops = null;
  },
 
  getShops(): Promise<PrintShop[]> {
@@ -40,10 +42,11 @@ export const shopService = {
  return Promise.resolve(cachedShops.shops);
  }
  if (!pendingShops) {
- pendingShops = apiClient<PrintShop[]>('/shops').then(shops => {
- cachedShops = { shops, expiresAt: Date.now() + SHOP_LIST_TTL_MS };
- return shops;
- }).finally(() => { pendingShops = null; });
+ const request = apiClient<PrintShop[]>('/shops', { cache: 'no-store' }).then(shops => {
+   if (pendingShops === request) cachedShops = { shops, expiresAt: Date.now() + SHOP_LIST_TTL_MS };
+   return shops;
+ }).finally(() => { if (pendingShops === request) pendingShops = null; });
+ pendingShops = request;
  }
  return pendingShops;
  },
@@ -56,7 +59,7 @@ export const shopService = {
  return pendingShop;
  },
 
- updateSettings(values: Partial<ShopSettingsValues>): Promise<ShopSettingsValues & { status: string }> {
+ updateSettings(values: Partial<ShopSettingsValues> & { pricing?: ShopPrices }): Promise<ShopSettingsValues & { status: string; pricing_matrix?: unknown }> {
  return apiClient('/shops/me', { method: 'PATCH', body: JSON.stringify(values) });
  },
 

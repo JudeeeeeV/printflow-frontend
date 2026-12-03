@@ -3,6 +3,7 @@ import { useBlocker, useOutletContext } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ArrowRight, Location, Save, Store, Time } from "@carbon/icons-react";
 import { shopService, type ShopSettingsValues } from "../../services/shopService";
+import { pricingInputs, parsePrices, PRICING_FIELDS, type PriceInputs } from "../../services/shopPricing";
 import { ShopPhotoUpload } from "../../components/maps/ShopPhotoUpload";
 import { ShopGcashQrForm } from "../../components/settings/ShopGcashQrForm";
 import { LocationMapModal } from "../../components/maps/LocationMapModal";
@@ -13,7 +14,7 @@ import { UnsavedSettingsModal } from "./UnsavedSettingsModal";
 import type { ShopSettingsNavigation } from "../../components/layout/ShopLayout";
 import { useDataEvents } from "../../hooks/useDataEvents";
 
-const SECTION_LABELS = { details: "Shop details", pickup: "Pickup location", availability: "Shop availability", photo: "Shop photo", qr: "GCash QR code" };
+const SECTION_LABELS = { details: "Shop details", pickup: "Pickup location", availability: "Shop availability", pricing: "Print pricing", photo: "Shop photo", qr: "GCash QR code" };
 type Section = keyof typeof SECTION_LABELS;
 type Errors = Partial<Record<Section, string>>;
 type PendingImage = { file: File; url: string };
@@ -28,6 +29,8 @@ function normalizeValues(shop: Partial<ShopSettingsValues>): ShopSettingsValues 
 export const ShopSettingsPage: React.FC = () => {
   const [values, setValues] = useState<ShopSettingsValues>(EMPTY_VALUES);
   const [baseline, setBaseline] = useState<ShopSettingsValues | null>(null);
+  const [rates, setRates] = useState<PriceInputs>(() => pricingInputs());
+  const [savedRates, setSavedRates] = useState<PriceInputs>(() => pricingInputs());
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [qrUrl, setQrUrl] = useState<string | null>(null);
   const [pendingPhoto, setPendingPhoto] = useState<PendingImage | null>(null);
@@ -61,6 +64,8 @@ export const ShopSettingsPage: React.FC = () => {
     shopService.getMyShop().then(shop => {
       if (!active) return;
       const loaded = normalizeValues(shop);
+      const prices = pricingInputs(shop.pricing_matrix);
+      setRates(prices); setSavedRates(prices);
       setValues(loaded); setBaseline(loaded);
       setPhotoUrl(shop.shop_photo_url || null); setQrUrl(shop.gcash_qr_url || null);
       setIsEffectivelyOpen(shop.status === "OPEN");
@@ -78,6 +83,7 @@ export const ShopSettingsPage: React.FC = () => {
     details: Boolean(baseline && (values.name !== baseline.name || values.location !== baseline.location || values.description !== baseline.description)),
     pickup: Boolean(baseline && (values.latitude !== baseline.latitude || values.longitude !== baseline.longitude)),
     availability: Boolean(baseline && (values.availability_override !== baseline.availability_override || values.opens_at !== baseline.opens_at || values.closes_at !== baseline.closes_at)),
+    pricing: PRICING_FIELDS.some(({ key }) => rates[key] !== savedRates[key]),
     photo: pendingPhoto !== null,
     qr: Boolean(baseline && values.gcash_number !== baseline.gcash_number) || pendingQr !== null || pendingQrRemoval,
   };
@@ -146,6 +152,8 @@ export const ShopSettingsPage: React.FC = () => {
     if (values.gcash_number && !/^09\d{9}$/.test(values.gcash_number)) {
       validation.qr = "Enter an 11-digit Philippine mobile number starting with 09.";
     }
+    const pricing = parsePrices(rates);
+    if (changed.pricing && !pricing) validation.pricing = "Enter a price of zero or more with up to two decimal places for each rate.";
     setErrors(validation); setMessage("");
     if (Object.keys(validation).length) { if (!fromNavigation) focusSummary(); return false; }
     const restoreFocus = !fromNavigation && document.activeElement === saveRef.current;
@@ -166,6 +174,14 @@ export const ShopSettingsPage: React.FC = () => {
     if (changed.details) operations.push({ section: "details", run: () => saveValues("details", { name: values.name, location: values.location, description: values.description }) });
     if (changed.pickup) operations.push({ section: "pickup", run: () => saveValues("pickup", { latitude: values.latitude, longitude: values.longitude }) });
     if (changed.availability) operations.push({ section: "availability", run: () => saveValues("availability", { availability_override: values.availability_override, opens_at: values.opens_at, closes_at: values.closes_at }) });
+    if (changed.pricing && pricing) operations.push({ section: "pricing", run: async () => {
+      const saved = await shopService.updateSettings({ pricing });
+      shopService.invalidateShops();
+      if (mountedRef.current) {
+        const committed = pricingInputs(saved.pricing_matrix);
+        setRates(committed); setSavedRates(committed);
+      }
+    } });
     if (pendingPhoto) operations.push({ section: "photo", run: async () => {
       const saved = await shopService.uploadShopPhoto(pendingPhoto.file);
       if (mountedRef.current) { setPhotoUrl(saved.shop_photo_url); setPendingPhoto(null); }
@@ -293,6 +309,24 @@ export const ShopSettingsPage: React.FC = () => {
                     <span className="font-bold">{values.availability_override ? "OPEN (manual)" : isEffectivelyOpen ? "OPEN (scheduled)" : "CLOSED"}</span><span className="block text-xs">Schedule uses Philippine time (Asia/Manila).</span>
                   </div>
                   {errors.availability && <p role="alert" className="text-sm text-red-700">{errors.availability}</p>}
+                </div>
+              </section>
+              <section id="settings-pricing" aria-labelledby="pricing-title" className="min-w-0 border border-black bg-white">
+                <div className="border-b border-gray-200 px-4 py-3"><h2 id="pricing-title" className="text-base font-semibold">Print pricing</h2></div>
+                <div className="space-y-4 p-4">
+                  <p className="text-sm text-gray-600">Set the price per page in pesos. The color add-on applies to every color page, for all paper sizes.</p>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    {PRICING_FIELDS.map(({ key, label }) => (
+                      <div key={key}>
+                        <label htmlFor={`price-${key}`} className="mb-1 block text-sm font-medium text-gray-700">{label} (₱/page)</label>
+                        <input id={`price-${key}`} type="text" inputMode="decimal" value={rates[key]} className={styles.input}
+                          aria-describedby={errors.pricing ? "pricing-error" : undefined}
+                          onChange={event => { clearFeedback("pricing"); setRates({ ...rates, [key]: event.target.value }); }} />
+                      </div>
+                    ))}
+                  </div>
+                  <button type="button" className={styles.secondaryButton} onClick={() => { clearFeedback("pricing"); setRates(pricingInputs()); }}>Restore defaults</button>
+                  {errors.pricing && <p id="pricing-error" role="alert" className="text-sm text-red-700">{errors.pricing}</p>}
                 </div>
               </section>
               <ShopGcashQrForm gcashNumber={values.gcash_number} savedUrl={qrUrl} selectedFile={pendingQr?.file || null} localUrl={pendingQr?.url || null} pendingRemoval={pendingQrRemoval} disabled={disabled} error={errors.qr}
