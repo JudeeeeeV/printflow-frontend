@@ -1,6 +1,8 @@
+import { PasswordRequirements } from "./PasswordRequirements";
+import { unmetPasswordRules } from "../../services/passwordPolicy";
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { View, ViewOff, Close, Checkmark } from '@carbon/icons-react';
+import { View, ViewOff, Close } from '@carbon/icons-react';
 import { SubmitButton } from './SubmitButton/SubmitButton';
 import { authService } from '../../services/authService';
 import { ProfileNameForm } from './ProfileNameForm';
@@ -51,13 +53,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({ onClos
   const handleProfileReady = useCallback(() => setProfileReady(true), []);
   const settingsLoading = !profileReady;
 
-  const hasLength = newPassword.length >= 8;
-  const hasUpper = /[A-Z]/.test(newPassword);
-  const hasLower = /[a-z]/.test(newPassword);
-  const hasNumber = /[0-9]/.test(newPassword);
-  const hasSymbol = /[^A-Za-z0-9\s]/.test(newPassword);
-  
-  const isPasswordStrong = hasLength && hasUpper && hasLower && hasNumber && hasSymbol;
+  const isPasswordStrong = !unmetPasswordRules(newPassword).length;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -156,7 +152,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({ onClos
                 <label className="block text-sm mb-2 font-semibold text-carbon-gray-100" htmlFor="new-password">New Password</label>
                 <div className="relative flex items-center">
                   <input
-                    id="new-password"
+                    id="new-password" aria-describedby="password-rules"
                     type={showNew ? 'text' : 'password'}
                     className="w-full pl-4 pr-12 py-3 text-base text-carbon-gray-100 bg-white border border-[#8d8d8d] outline-hidden transition-all duration-200 ease-out focus:outline-2 focus:-outline-offset-2 focus:outline-carbon-blue-60"
                     placeholder="Create a new password"
@@ -172,30 +168,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({ onClos
                   </button>
                 </div>
                 
-                {/* Password Strength Checker */}
-                <div className="mt-3 bg-gray-50 p-3 text-sm space-y-1.5 border border-gray-100">
-                  <p className="font-semibold text-gray-700 mb-2 text-xs uppercase tracking-wider">Password Requirements:</p>
-                  <div className={`flex items-center space-x-2 ${hasLength ? 'text-green-600 font-medium' : 'text-gray-500'}`}>
-                     <Checkmark size={16} className={hasLength ? 'opacity-100' : 'opacity-30'} />
-                     <span>At least 8 characters long</span>
-                  </div>
-                  <div className={`flex items-center space-x-2 ${hasUpper ? 'text-green-600 font-medium' : 'text-gray-500'}`}>
-                     <Checkmark size={16} className={hasUpper ? 'opacity-100' : 'opacity-30'} />
-                     <span>Contains an uppercase letter</span>
-                  </div>
-                  <div className={`flex items-center space-x-2 ${hasLower ? 'text-green-600 font-medium' : 'text-gray-500'}`}>
-                     <Checkmark size={16} className={hasLower ? 'opacity-100' : 'opacity-30'} />
-                     <span>Contains a lowercase letter</span>
-                  </div>
-                  <div className={`flex items-center space-x-2 ${hasNumber ? 'text-green-600 font-medium' : 'text-gray-500'}`}>
-                     <Checkmark size={16} className={hasNumber ? 'opacity-100' : 'opacity-30'} />
-                     <span>Contains a number</span>
-                  </div>
-                  <div className={`flex items-center space-x-2 ${hasSymbol ? 'text-green-600 font-medium' : 'text-gray-500'}`}>
-                     <Checkmark size={16} className={hasSymbol ? 'opacity-100' : 'opacity-30'} />
-                     <span>Contains a special character</span>
-                  </div>
-                </div>
+                <PasswordRequirements value={newPassword} />
               </div>
 
               {error && (

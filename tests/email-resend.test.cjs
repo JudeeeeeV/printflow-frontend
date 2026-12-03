@@ -45,6 +45,8 @@ function mount(file, exportName, service, props, captcha = readyCaptcha()) {
       if (name === 'react-router-dom') return { useNavigate: () => () => {} };
       if (name.endsWith('/apiClient')) return { ApiError: class ApiError extends Error {} };
       if (name.endsWith('/runtime')) return { API_URL: 'https://api.example.test' };
+      if (name.endsWith('/PasswordRequirements')) return { PasswordRequirements: 'password-requirements' };
+      if (name.endsWith('/passwordPolicy')) return require('../src/services/passwordPolicy.ts');
       if (name === 'react') return { useState, default: { useState } };
       if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx, Fragment: 'fragment' };
       if (name === 'react-dom') return { createPortal: node => node };

@@ -1,3 +1,5 @@
+import { PasswordRequirements } from "../PasswordRequirements";
+import { unmetPasswordRules } from "../../../services/passwordPolicy";
 // src/components/auth/RegistrationForm/RegistrationForm.tsx
 import {
   getEmailSendError,
@@ -35,32 +37,20 @@ export const RegistrationForm: React.FC<{ onSignIn: () => void }> = ({
   const [password, setPassword] = useState("");
   const [passwordTouched, setPasswordTouched] = useState(false);
   const [confirmTouched, setConfirmTouched] = useState(false);
-  const passwordValid =
-    password.length >= 8 &&
-    password.length <= 128 &&
-    /[A-Z]/.test(password) &&
-    /[a-z]/.test(password) &&
-    /[0-9]/.test(password) &&
-    /[^A-Za-z0-9\s]/.test(password);
+  const passwordValid = !unmetPasswordRules(password).length;
   // Show progress before every registration requirement is met.
   // Strength is an estimate based on length and character variety;
   // passwordValid separately controls whether registration is allowed.
-  const characterTypes = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^A-Za-z0-9\s]/].filter(
-    (pattern) => pattern.test(password),
-  ).length;
-  const strength =
-    passwordValid && password.length >= 12
-      ? 3
-      : password.length >= 8 && characterTypes >= 2
-        ? 2
-        : 1;
+  const length = Array.from(password).length;
+  const missingTypes = unmetPasswordRules(password).filter(rule => !rule.endsWith('characters')).length;
+  const strength = passwordValid && length >= 12 ? 3 : length >= 8 && missingTypes <= 2 ? 2 : 1;
   const strengthLabel = ["Weak", "Medium", "Strong"][strength - 1];
   const strengthColor = ["bg-red-500", "bg-amber-500", "bg-green-600"][
     strength - 1
   ];
   const passwordError =
     passwordTouched && !passwordValid
-      ? "Use 8 or more characters with uppercase, lowercase, a number and a symbol."
+      ? "Please meet the password requirements above."
       : null;
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -212,13 +202,11 @@ export const RegistrationForm: React.FC<{ onSignIn: () => void }> = ({
         <div className="relative flex items-center">
           <input
             required
-            minLength={8}
-            maxLength={128}
             autoComplete="new-password"
             aria-describedby={
               password
-                ? "password-strength password-feedback"
-                : "password-feedback"
+                ? "password-rules password-strength password-feedback"
+                : "password-rules password-feedback"
             }
             aria-invalid={Boolean(passwordError)}
             onBlur={() => setPasswordTouched(true)}
@@ -249,6 +237,7 @@ export const RegistrationForm: React.FC<{ onSignIn: () => void }> = ({
         </div>
       </div>
 
+      <PasswordRequirements value={password} />
       {password && (
         <div
           id="password-strength"
@@ -290,7 +279,6 @@ export const RegistrationForm: React.FC<{ onSignIn: () => void }> = ({
             type={showConfirmPassword ? "text" : "password"}
             autoComplete="new-password"
             required
-            maxLength={128}
             placeholder="Re-enter your password"
             onBlur={() => setConfirmTouched(true)}
             aria-invalid={confirmTouched && confirmPassword !== password}

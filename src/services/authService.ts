@@ -51,21 +51,10 @@ export const authService = {
    if (!firstName || !lastName || firstName.length > 100 || lastName.length > 100) {
      throw new Error('Please enter your first and last name (up to 100 characters each).');
    }
-   const { error } = await supabase.auth.signUp({
-     email: payload.email,
-     password: payload.passwordHash,
-     options: {
-       captchaToken,
-       data: {
-         first_name: firstName,
-         last_name: lastName,
-         role: payload.role === 'Print Shop' ? 'CLERK' : 'STUDENT',
-         shop_name: payload.shopName
-       }
-     }
-   });
-   
-   if (error) throw toAuthError(error);
+   await apiClient('/auth/register', { method: 'POST', body: JSON.stringify({
+     email: payload.email, password: payload.passwordHash, firstName, lastName,
+     role: payload.role, shopName: payload.shopName, captchaToken,
+   }) });
    return { requiresEmailVerification: true, email: payload.email };
  },
 
@@ -112,25 +101,9 @@ export const authService = {
  },
 
  async resetPassword(payload: { email: string; code: string; passwordHash: string }): Promise<{ success: boolean }> {
-   // 1. First verify the OTP to log them in
-   const { error } = await supabase.auth.verifyOtp({
-     email: payload.email,
-     token: payload.code,
-     type: 'recovery'
-   });
-   
-   if (error) throw new Error(error.message);
-   
-   // 2. Update their password
-   const { error: updateError } = await supabase.auth.updateUser({
-     password: payload.passwordHash
-   });
-   
-   if (updateError) throw new Error(updateError.message);
-   
-   // 3. Sign them out so they have to sign back in
-   await supabase.auth.signOut();
-   
+   await apiClient('/auth/reset-password', { method: 'POST', body: JSON.stringify({
+     email: payload.email, code: payload.code, password: payload.passwordHash,
+   }) });
    return { success: true };
  },
 

@@ -81,6 +81,8 @@ function modalFixture() {
   vm.runInNewContext(compile('components/auth/ChangePasswordModal.tsx'), {
     exports, document: { body: {} },
     require: name => {
+      if (name.endsWith('/PasswordRequirements')) return { PasswordRequirements: 'password-requirements' };
+      if (name.endsWith('/passwordPolicy')) return require('../src/services/passwordPolicy.ts');
       if (name === 'react') return {
         useState(initial) {
           const index = cursor++;

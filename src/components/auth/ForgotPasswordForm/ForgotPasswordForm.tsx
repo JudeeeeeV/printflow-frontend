@@ -1,5 +1,7 @@
+import { PasswordRequirements } from "../PasswordRequirements";
+import { unmetPasswordRules } from "../../../services/passwordPolicy";
 import React, { useState } from 'react';
-import { View, ViewOff, Checkmark } from '@carbon/icons-react';
+import { View, ViewOff } from '@carbon/icons-react';
 import { AuthErrorMessage } from '../AuthErrorMessage/AuthErrorMessage';
 import { EmailInput } from '../EmailInput/EmailInput';
 import { SubmitButton } from '../SubmitButton/SubmitButton';
@@ -95,13 +97,7 @@ export const ForgotPasswordForm: React.FC<ForgotPasswordFormProps> = ({ onBackTo
     }
   };
 
-  const hasLength = password.length >= 8;
-  const hasUpper = /[A-Z]/.test(password);
-  const hasLower = /[a-z]/.test(password);
-  const hasNumber = /[0-9]/.test(password);
-  const hasSymbol = /[^A-Za-z0-9\s]/.test(password);
-  
-  const isPasswordStrong = hasLength && hasUpper && hasLower && hasNumber && hasSymbol;
+  const isPasswordStrong = !unmetPasswordRules(password).length;
 
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -201,7 +197,7 @@ export const ForgotPasswordForm: React.FC<ForgotPasswordFormProps> = ({ onBackTo
           <label className={`block text-sm mb-2 ${error ? 'font-bold text-carbon-gray-100' : 'font-semibold text-carbon-gray-100'}`} htmlFor="new-password">New Password</label>
           <div className="relative flex items-center">
             <input
-              id="new-password"
+              id="new-password" aria-describedby="password-rules"
               type={showPassword ? 'text' : 'password'}
               className={`w-full pl-4 pr-12 py-3 text-base text-carbon-gray-100 bg-white outline-hidden transition-all duration-200 ease-out ring-inset ${
                 error ? 'ring-4 ring-black font-bold animate-shake' : 'ring-1 ring-gray-300 focus:outline focus:outline-2 focus:-outline-offset-2 focus:outline-carbon-blue-60'
@@ -220,30 +216,7 @@ export const ForgotPasswordForm: React.FC<ForgotPasswordFormProps> = ({ onBackTo
             </button>
           </div>
           
-          {/* Password Strength Checker */}
-          <div className="mt-3 bg-gray-50 p-3 text-sm space-y-1.5 border border-gray-100">
-            <p className="font-semibold text-gray-700 mb-2 text-xs uppercase tracking-wider">Password Requirements:</p>
-            <div className={`flex items-center space-x-2 ${hasLength ? 'text-green-600 font-medium' : 'text-gray-500'}`}>
-               <Checkmark size={16} className={hasLength ? 'opacity-100' : 'opacity-30'} />
-               <span>At least 8 characters long</span>
-            </div>
-            <div className={`flex items-center space-x-2 ${hasUpper ? 'text-green-600 font-medium' : 'text-gray-500'}`}>
-               <Checkmark size={16} className={hasUpper ? 'opacity-100' : 'opacity-30'} />
-               <span>Contains an uppercase letter</span>
-            </div>
-            <div className={`flex items-center space-x-2 ${hasLower ? 'text-green-600 font-medium' : 'text-gray-500'}`}>
-               <Checkmark size={16} className={hasLower ? 'opacity-100' : 'opacity-30'} />
-               <span>Contains a lowercase letter</span>
-            </div>
-            <div className={`flex items-center space-x-2 ${hasNumber ? 'text-green-600 font-medium' : 'text-gray-500'}`}>
-               <Checkmark size={16} className={hasNumber ? 'opacity-100' : 'opacity-30'} />
-               <span>Contains a number</span>
-            </div>
-            <div className={`flex items-center space-x-2 ${hasSymbol ? 'text-green-600 font-medium' : 'text-gray-500'}`}>
-               <Checkmark size={16} className={hasSymbol ? 'opacity-100' : 'opacity-30'} />
-               <span>Contains a special character</span>
-            </div>
-          </div>
+          <PasswordRequirements value={password} />
         </div>
 
         <AuthErrorMessage message={error} />

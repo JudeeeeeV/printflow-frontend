@@ -4,7 +4,7 @@
 
 This React application is PrintFlow's shared web portal for students and print-shop operators. Students prepare documents, choose a shop, submit/pay for orders, and track fulfillment. Operators review their live queue, verify payments, manage printing, and maintain shop settings.
 
-It communicates with the NestJS backend for business operations and with Supabase Auth for registration, verification, and password recovery. Administrators use a separate application.
+It uses the NestJS backend for business operations, registration and password updates. Supabase Auth handles confirmation codes, email verification and recovery emails. Administrators use a separate application.
 
 ## 2. Features and Responsibilities
 

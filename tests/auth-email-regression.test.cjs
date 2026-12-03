@@ -17,7 +17,7 @@ const payload = {
   email: 'customer@example.test', passwordHash: 'ExamplePassword1!', role: 'Student',
 };
 
-function setup(handler) {
+function setup(handler, apiError) {
   const calls = [];
   const apiCalls = [];
   const loggedErrors = [];
@@ -58,7 +58,7 @@ function setup(handler) {
     console: { error: (...args) => loggedErrors.push(args) },
     require: name => {
       if (name === '../lib/supabaseClient') return { supabase: client };
-      if (name === './apiClient') return { apiClient: async (...args) => { apiCalls.push(args); return { firstName: 'Ana', lastName: 'Cruz' }; } };
+      if (name === './apiClient') return { apiClient: async (...args) => { apiCalls.push(args); if(apiError) throw apiError; return { firstName: 'Ana', lastName: 'Cruz' }; } };
       throw new Error(`Unexpected import ${name}`);
     },
   });
@@ -77,14 +77,15 @@ for (const role of ['Student', 'Print Shop']) {
     const result = await f.service.register({ ...payload, role, shopName: role === 'Print Shop' ? 'Example Print' : undefined });
     assert.equal(result.requiresEmailVerification, true);
     assert.equal(result.email, payload.email);
-    assert.equal(f.calls.length, 1);
-    assert.equal(f.calls[0].path, '/auth/v1/signup');
-    assert.equal(f.calls[0].body.email, payload.email);
-    assert.equal(f.calls[0].body.password, payload.passwordHash);
-    assert.equal(f.calls[0].body.data.first_name, 'María Ana');
-    assert.equal(f.calls[0].body.data.last_name, 'De la Cruz');
-    assert.equal(f.calls[0].body.data.role, role === 'Print Shop' ? 'CLERK' : 'STUDENT');
-    assert.equal(f.calls[0].body.data.shop_name, role === 'Print Shop' ? 'Example Print' : undefined);
+    assert.equal(f.calls.length, 0);
+    const [url, options] = f.apiCalls[0];
+    assert.equal(url, '/auth/register');
+    const body = JSON.parse(options.body);
+    assert.equal(body.email, payload.email);
+    assert.equal(body.password, payload.passwordHash);
+    assert.equal(body.firstName, payload.firstName.trim().replace(/\s+/g, ' '));
+    assert.equal(body.role, role);
+    assert.equal(body.shopName, role === 'Print Shop' ? 'Example Print' : undefined);
     assert.equal((await f.client.auth.getSession()).data.session, null);
   });
 }
@@ -98,7 +99,7 @@ test('invalid names are rejected before an account or email is requested', async
 });
 
 test('signup surfaces SMTP/provider failure instead of showing successful verification', async () => {
-  const f = setup(() => authError(500, 'unexpected_failure', 'Error sending confirmation email'));
+  const f = setup(undefined, new Error('Error sending confirmation email'));
   await assert.rejects(f.service.register(payload), /Error sending confirmation email/);
 });
 
@@ -148,7 +149,8 @@ test('security check tokens are sent with signup, resend and password reset', as
   await f.service.register(payload, 'token-a');
   await f.service.resendCode(payload.email, 'token-b');
   await f.service.sendPasswordReset(payload.email, 'token-c');
-  assert.deepEqual(f.calls.map(call => call.body.gotrue_meta_security.captcha_token), ['token-a', 'token-b', 'token-c']);
+  assert.equal(JSON.parse(f.apiCalls[0][1].body).captchaToken, 'token-a');
+  assert.deepEqual(f.calls.map(call => call.body.gotrue_meta_security.captcha_token), ['token-b', 'token-c']);
 });
 
 test('login sends the security check token to the backend', async () => {
@@ -164,24 +166,16 @@ test('a failed security check is reported instead of claiming a code was sent', 
   const message = /security check failed/;
   await assert.rejects(setup(failure).service.sendPasswordReset(payload.email, 'used'), message);
   await assert.rejects(setup(failure).service.resendCode(payload.email, 'used'), message);
-  await assert.rejects(setup(failure).service.register(payload, 'used'), message);
+  await assert.rejects(setup(undefined, new Error('The security check failed')).service.register(payload, 'used'), message);
 });
 
-test('reset verifies recovery OTP before changing the password, then signs out', async () => {
+test('recovery completion sends the code and new password only to the PrintFlow API', async () => {
   const f = setup();
   await f.service.resetPassword({ email: payload.email, code: '01234567', passwordHash: 'NewPassword1!' });
-  assert.deepEqual(f.calls.map(call => [call.method, call.path]), [
-    ['POST', '/auth/v1/verify'], ['PUT', '/auth/v1/user'], ['POST', '/auth/v1/logout'],
-  ]);
-  assert.equal(f.calls[0].body.type, 'recovery');
-  assert.equal(f.calls[1].body.password, 'NewPassword1!');
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.apiCalls[0][0], '/auth/reset-password');
+  assert.deepEqual(JSON.parse(f.apiCalls[0][1].body), { email: payload.email, code: '01234567', password: 'NewPassword1!' });
   assert.equal((await f.client.auth.getSession()).data.session, null);
-});
-
-test('invalid recovery OTP never changes the password', async () => {
-  const f = setup(() => authError(403, 'otp_expired', 'Token has expired or is invalid'));
-  await assert.rejects(f.service.resetPassword({ email: payload.email, code: '01234567', passwordHash: 'NewPassword1!' }), /expired/);
-  assert.deepEqual(f.calls.map(call => call.path), ['/auth/v1/verify']);
 });
 
 test('editing a profile name does not send mail or change Auth credentials', async () => {
@@ -191,4 +185,13 @@ test('editing a profile name does not send mail or change Auth credentials', asy
   assert.equal(f.apiCalls[0][0], '/auth/profile');
   assert.equal(f.apiCalls[0][1].method, 'PATCH');
   assert.deepEqual(JSON.parse(f.apiCalls[0][1].body), { firstName: 'Ana', lastName: 'Cruz' });
+});
+
+test('student and shop password forms use the full input, including Unicode and punctuation', () => {
+  const { unmetPasswordRules } = require('../src/services/passwordPolicy.ts');
+  const value = n => 'Aa1!' + 'x'.repeat(n - 4);
+  for (const n of [8, 72, 73, 127, 128]) assert.deepEqual(unmetPasswordRules(value(n)), []);
+  for (const invalid of [value(7), value(129), 'abcde1!x', 'ABCDE1!X', 'Abcdefg!', 'Abcdef1 ', 'Abcdef1\u00e9']) assert.ok(unmetPasswordRules(invalid).length);
+  assert.deepEqual(unmetPasswordRules(value(127) + '\u{1f600}'), []);
+  assert.ok(unmetPasswordRules(value(128) + '\u{1f600}').length);
 });
