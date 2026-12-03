@@ -6,7 +6,7 @@ import { ShopSelector } from '../../components/orders/ShopSelector/ShopSelector'
 import { FileUploadZone } from '../../components/orders/FileUploadZone/FileUploadZone';
 import { OrderSummary } from '../../components/orders/OrderSummary/OrderSummary';
 import { MyOrdersList } from '../../components/dashboard/MyOrdersList';
-import { orderService, type OrderEstimate, type PaymentMethod, type SubmitOrderResponse } from '../../services/orderService';
+import { orderService, type PaymentMethod, type SubmitOrderResponse } from '../../services/orderService';
 import { shopService } from '../../services/shopService';
 import { useDataEvents } from '../../hooks/useDataEvents';
 import type { PrintShop } from '../../services/orderService';
@@ -84,7 +84,6 @@ export const NewOrderPage: React.FC = () => {
     const isFileValidated = validationResult?.passed === true;
     const canPreviewFile = !!file && isFileValidated && (file.type.startsWith('image/') || file.type === 'application/pdf');
 
-    const [estimate, setEstimate] = useState<OrderEstimate | null>(null);
     const [fileIssue, setFileIssue] = useState<Feedback | null>(null);
     const validationGeneration = useRef(0);
     const summaryRef = useRef<HTMLElement>(null);
@@ -187,16 +186,10 @@ export const NewOrderPage: React.FC = () => {
         }
     }, [file]);
 
-    const updateEstimate = (shopId: string, size: string, mode: string, pCount: number) => {
-        const shop = shops.find(s => s.id === shopId);
-        setEstimate(shop ? estimatePrint(shop.pricing_matrix, size, mode, pCount, copies) : null);
-    };
-
-    useEffect(() => {
-        if (selectedShopId && file && validationResult?.passed) {
-            updateEstimate(selectedShopId, paperSize, printColorMode, pageCount);
-        }
-    }, [paperSize, printColorMode, selectedShopId, file, validationResult?.passed, shops, pageCount, copies]);
+    const selectedShop = shops.find(shop => shop.id === selectedShopId);
+    const estimate = selectedShop && file && isFileValidated
+        ? estimatePrint(selectedShop.pricing_matrix, paperSize, printColorMode, pageCount, copies)
+        : null;
 
     const handleFileSelect = async (selectedFile: File) => {
         if (isSubmitting) return;
@@ -209,7 +202,6 @@ export const NewOrderPage: React.FC = () => {
         setIsValidating(true);
         setValidationResult(null);
         setFileIssue(null);
-        setEstimate(null);
         try {
             const result = await prepareDocument(selectedFile);
             if (generation !== validationGeneration.current) return;
@@ -218,7 +210,6 @@ export const NewOrderPage: React.FC = () => {
                 setPageCount(result.pageCount);
                 setPaperSize(result.paperSize);
                 setValidationResult(result.feedback);
-                updateEstimate(selectedShopId, result.paperSize, printColorMode, result.pageCount);
             } else {
                 setValidationResult(result);
             }
@@ -240,7 +231,6 @@ export const NewOrderPage: React.FC = () => {
         if (feedback.retryable || feedback.uncertain) setFileIssue(feedback);
         else {
             setValidationResult(feedback);
-            setEstimate(null);
         }
         return true;
     };
@@ -253,7 +243,6 @@ export const NewOrderPage: React.FC = () => {
         shouldFocusUploadRef.current = true;
         setFile(null);
         setValidationResult(null);
-        setEstimate(null);
         setPageCount(1);
         setIsValidating(false);
     };

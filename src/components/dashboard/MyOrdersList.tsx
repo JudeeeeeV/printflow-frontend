@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { studentStage } from './printFulfillment';
-import { orderService } from '../../services/orderService';
+import { orderService, type StudentOrder } from '../../services/orderService';
 import { useNavigate } from 'react-router-dom';
 import { TableSkeleton } from '../common/TableSkeleton';
 import { ArrowDown, ArrowUp, Filter, ChevronDown } from '@carbon/icons-react';
@@ -9,9 +9,9 @@ import { CheckNowButton, StaleStatusNotice } from '../common/StaleStatusNotice';
 import { useDataEvents } from '../../hooks/useDataEvents';
 
 export const MyOrdersList: React.FC = () => {
- const [orders, setOrders] = useState<any[]>([]);
+ const [orders, setOrders] = useState<StudentOrder[]>([]);
  const [isLoading, setIsLoading] = useState(true);
- const [now, setNow] = useState(Date.now());
+ const [now, setNow] = useState(() => Date.now());
  const [sortByDate, setSortByDate] = useState<'asc' | 'desc'>('desc');
  const [statusFilter, setStatusFilter] = useState('All');
  const [currentPage, setCurrentPage] = useState(1);

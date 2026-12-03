@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
 interface ConfirmModalProps {
@@ -25,7 +25,9 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   const dialogRef = useRef<HTMLDivElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const latest = useRef({ isBusy, onCancel });
-  latest.current = { isBusy, onCancel };
+  useLayoutEffect(() => {
+    latest.current = { isBusy, onCancel };
+  }, [isBusy, onCancel]);
 
   useEffect(() => {
     if (!isOpen) return;

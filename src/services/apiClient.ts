@@ -47,7 +47,9 @@ export function setAuthTokens(
 
     if (refreshToken) localStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
     else if (refreshToken === null) localStorage.removeItem(REFRESH_TOKEN_KEY);
-  } catch {}
+  } catch {
+    // Storage can be blocked; the session cookies still work.
+  }
 }
 
 export function clearAuthTokens(): void {
@@ -57,7 +59,9 @@ export function clearAuthTokens(): void {
     if (typeof localStorage === 'undefined') return;
     localStorage.removeItem(ACCESS_TOKEN_KEY);
     localStorage.removeItem(REFRESH_TOKEN_KEY);
-  } catch {}
+  } catch {
+    // Storage can be blocked; there is nothing stored to clear.
+  }
 }
 
 export function invalidateApiCache(): void {
@@ -187,7 +191,9 @@ function refreshSession(): Promise<RefreshOutcome> {
             setAuthTokens(data.token, data.refreshToken);
           }
         }
-      } catch {}
+      } catch {
+        // The session is also kept in cookies, so a body that cannot be read is fine.
+      }
       return 'refreshed';
     })
       .catch((): RefreshOutcome => 'unavailable')

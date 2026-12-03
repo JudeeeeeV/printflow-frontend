@@ -25,6 +25,27 @@ export interface PrintShop {
  is_open?: boolean;
 }
 
+/** An order as listed for the student who placed it. */
+export interface StudentOrder {
+ id: string;
+ state: string;
+ total: number;
+ created_at: string;
+ expires_at?: string | null;
+ fulfillment_stage?: string | null;
+ payment_method?: PaymentMethod;
+ payment_status?: string;
+ acceptance_status?: string;
+ is_unclaimed?: boolean;
+ unclaimed_reason?: string | null;
+ shops?: { name?: string | null } | null;
+}
+
+interface Page<T> {
+ data: T[];
+ meta: { currentPage: number; totalPages: number; totalItems: number };
+}
+
 export interface OrderEstimate {
  total: number;
  pageCount: number;
@@ -118,15 +139,15 @@ export const orderService = {
  });
  },
 
- async getOrder(orderId: string): Promise<any> {
- return apiClient<any>(`/orders/${orderId}`, {
+ async getOrder(orderId: string): Promise<unknown> {
+ return apiClient<unknown>(`/orders/${orderId}`, {
  method: 'GET',
  cache: 'no-store',
  timeoutMs: READ_TIMEOUT_MS,
  });
  },
 
- async getUserOrders(sortByDate: 'asc' | 'desc' = 'desc', status: string = 'All', page: number = 1, limit: number = 10): Promise<{ data: any[], meta: { currentPage: number, totalPages: number, totalItems: number } }> {
+ async getUserOrders(sortByDate: 'asc' | 'desc' = 'desc', status: string = 'All', page: number = 1, limit: number = 10): Promise<Page<StudentOrder>> {
  const queryParams = new URLSearchParams();
  queryParams.append('sortByDate', sortByDate);
  if (status && status !== 'All') {
@@ -136,11 +157,11 @@ export const orderService = {
  queryParams.append('limit', limit.toString());
  
  const queryString = queryParams.toString();
- return apiClient<{ data: any[], meta: { currentPage: number, totalPages: number, totalItems: number } }>(`/orders?${queryString}`, { method: 'GET', timeoutMs: READ_TIMEOUT_MS });
+ return apiClient<Page<StudentOrder>>(`/orders?${queryString}`, { method: 'GET', timeoutMs: READ_TIMEOUT_MS });
  },
 
- async getShopOrders(): Promise<any[]> {
- return apiClient<any[]>('/orders/shop', {
+ async getShopOrders(): Promise<unknown[]> {
+ return apiClient<unknown[]>('/orders/shop', {
  method: 'GET',
  });
  },
@@ -186,12 +207,12 @@ export const orderService = {
  },
 
  // Fetch all drafts for the current user
- getDrafts: async (page: number = 1, limit: number = 10): Promise<{ data: any[], meta: { currentPage: number, totalPages: number, totalItems: number } }> => {
+ getDrafts: async (page: number = 1, limit: number = 10): Promise<Page<unknown>> => {
  const queryParams = new URLSearchParams();
  queryParams.append('page', page.toString());
  queryParams.append('limit', limit.toString());
  const queryString = queryParams.toString();
- return await apiClient<{ data: any[], meta: { currentPage: number, totalPages: number, totalItems: number } }>(`/orders/drafts?${queryString}`, {
+ return await apiClient<Page<unknown>>(`/orders/drafts?${queryString}`, {
  method: 'GET',
  timeoutMs: READ_TIMEOUT_MS,
  });
