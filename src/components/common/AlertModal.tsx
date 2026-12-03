@@ -26,8 +26,8 @@ export const AlertModal: React.FC<AlertModalProps> = ({
     }
   };
   // Determine icon and colors based on type
-  let Icon = null;
-  let colorClass = '';
+  let Icon: React.ReactNode;
+  let colorClass: string;
   
   switch(type) {
     case 'success':

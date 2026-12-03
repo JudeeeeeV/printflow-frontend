@@ -341,6 +341,7 @@ test('financial confirmation retains focus across callback replacement and polli
       }
     },
   };
+  react.useLayoutEffect=react.useEffect;
   const exports={};
   const source=ts.transpileModule(readFileSync(path.join(__dirname,'../src/components/common/ConfirmModal.tsx'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2023,jsx:ts.JsxEmit.ReactJSX}}).outputText;
   vm.runInNewContext(source,{exports,document,require(name){

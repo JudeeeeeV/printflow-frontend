@@ -69,11 +69,11 @@ export const shopService = {
  return apiClient('/shops/me/photo', { method: 'POST', body: formData });
  },
 
- async verifyPermit(file: File): Promise<any> {
+ async verifyPermit(file: File): Promise<unknown> {
  const formData = new FormData();
  formData.append('permit', file);
 
- return apiClient<any>('/shops/verify', {
+ return apiClient<unknown>('/shops/verify', {
  method: 'POST',
  body: formData,
  });

@@ -42,7 +42,7 @@ export const ShopOrdersPage: React.FC = () => {
  let isCurrent = true;
  const fetchOrders = async () => {
  try {
- const data = await orderService.getShopOrders();
+ const data = (await orderService.getShopOrders()) as Order[];
  if (isCurrent) { setOrders(data); setError(null); }
  } catch (err: unknown) {
  if (isCurrent) {
