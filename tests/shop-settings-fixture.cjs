@@ -17,6 +17,12 @@ function hookFixture(file, exportName, mocks = {}, props = () => ({}), globals =
       return [hooks[index].value, value => { hooks[index].value = typeof value === 'function' ? value(hooks[index].value) : value; dirty = true; }];
     },
     useRef(initial) { const index = cursor++; if (!hooks[index]) hooks[index] = { value: { current: initial } }; return hooks[index].value; },
+    useCallback(fn, deps) {
+      const index = cursor++;
+      const previous = hooks[index];
+      if (!previous || deps.some((value, i) => !Object.is(value, previous.deps[i]))) hooks[index] = { value: fn, deps };
+      return hooks[index].value;
+    },
     useId() { return `fixture-id-${cursor++}`; },
     useEffect(callback, deps) {
       const index = cursor++, previous = hooks[index];
