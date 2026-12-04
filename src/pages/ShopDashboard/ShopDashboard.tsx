@@ -50,10 +50,32 @@ export const ShopDashboard = () => {
         </p>
       </div>
     );
+  const rejected = shop.verification_status === "REJECTED";
   return (
-    <div className="mx-auto max-w-2xl space-y-4 p-6">
-      <h1 className="text-2xl font-black">Shop Verification Required</h1>
-      <p>Submit your official business permit and GCash QR code.</p>
+    <div className="mx-auto max-w-2xl space-y-4 p-4 sm:p-6">
+      {rejected ? (
+        <section
+          role="status"
+          aria-labelledby="shop-rejected-heading"
+          className="space-y-2 border border-red-200 border-l-4 border-l-red-600 bg-red-50 p-4 text-carbon-gray-100"
+        >
+          <h1 id="shop-rejected-heading" className="text-xl font-black">
+            Application rejected
+          </h1>
+          {shop.verification_rejection_reason && (
+            <p className="whitespace-pre-wrap break-words">
+              <strong>Reason from the reviewer</strong>{"\n"}
+              {shop.verification_rejection_reason}
+            </p>
+          )}
+          <p>Correct the application and submit your business permit and GCash QR code below for another review.</p>
+        </section>
+      ) : (
+        <>
+          <h1 className="text-2xl font-black">Shop Verification Required</h1>
+          <p>Submit your official business permit and GCash QR code.</p>
+        </>
+      )}
       <form
         className="space-y-4"
         onSubmit={(event) => {
@@ -65,6 +87,8 @@ export const ShopDashboard = () => {
             try {
               await shopService.uploadGcashQr(qr);
               await shopService.verifyPermit(permit);
+              setPermit(null);
+              setQr(null);
               await live.refresh();
             } catch (failure) {
               setError(
@@ -106,7 +130,7 @@ export const ShopDashboard = () => {
           disabled={busy || !permit || !qr}
           className="min-h-11 bg-carbon-blue-60 px-4 text-white disabled:opacity-50"
         >
-          {busy ? "Submitting..." : "Submit for Verification"}
+          {busy ? "Submitting..." : rejected ? "Resubmit for Verification" : "Submit for Verification"}
         </button>
       </form>
     </div>
