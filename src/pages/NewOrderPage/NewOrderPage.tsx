@@ -19,8 +19,9 @@ import { apiClient, clearAuthTokens, invalidateApiCache } from '../../services/a
 import printflowLogoDark from '../../assets/printflow-logo-dark.png';
 import styles from './NewOrderPage.module.css';
 
-import { prepareDocument, submissionFileFeedback, type FileFeedback as Feedback } from '../../services/documentPreparation';
+import { DOCX_MIME_TYPE, prepareDocument, submissionFileFeedback, type FileFeedback as Feedback } from '../../services/documentPreparation';
 import { FileFeedback } from '../../components/orders/FileFeedback';
+import { OrderPreviewDialog, type OrderPreview } from '../../components/orders/OrderPreviewDialog';
 import { MobileActionBar } from '../../components/orders/MobileActionBar';
 import { SubmissionStatus } from '../../components/orders/SubmissionStatus';
 import { useRecoverableSubmission } from '../../hooks/useRecoverableSubmission';
@@ -51,11 +52,15 @@ export const NewOrderPage: React.FC = () => {
         navigate('/auth');
     };
 
+    const [preview, setPreview] = useState<OrderPreview<NewOrderFields> | null>(null);
+    const confirmedPreview = useRef<OrderPreview<NewOrderFields> | null>(null);
+
     // Added 'drafts' to the type union
     const [editingDraft, setEditingDraft] = useState<DraftOrder | null>(null);
     const [activeTab, setActiveTab] = useState<'new' | 'orders' | 'drafts'>(tabParam || 'new');
 
     const handleTabChange = (tab: 'new' | 'orders' | 'drafts') => {
+        setPreview(null);
         setActiveTab(tab);
         setSearchParams({ tab });
         if (tab !== 'drafts') setEditingDraft(null);
@@ -187,7 +192,8 @@ export const NewOrderPage: React.FC = () => {
     }, [file]);
 
     const selectedShop = shops.find(shop => shop.id === selectedShopId);
-    const estimate = selectedShop && file && isFileValidated
+    const pricingPending = isFileValidated && file?.type === DOCX_MIME_TYPE;
+    const estimate = selectedShop && file && isFileValidated && !pricingPending
         ? estimatePrint(selectedShop.pricing_matrix, paperSize, printColorMode, pageCount, copies)
         : null;
 
@@ -247,12 +253,37 @@ export const NewOrderPage: React.FC = () => {
         setIsValidating(false);
     };
 
-    const handleSubmitOrder = () => {
-        if (isSubmissionLocked || !selectedShopId || !file || !validationResult?.passed || !orderName.trim())
+    const openPreview = () => {
+        if (!submissionReady || isSubmissionLocked || isValidating || !selectedShop || !file || !isFileValidated || !orderName.trim())
             return;
+        setPreview({
+            fields: orderFields,
+            shopName: selectedShop.name,
+            fileName: file.name,
+            file,
+            pageCount,
+            estimatedTotal: estimate?.total ?? null,
+        });
+    };
+
+    const confirmPreview = () => {
+        if (!preview || isSubmissionLocked) return;
+        confirmedPreview.current = preview;
+        setPreview(null);
         retryOperation.current = 'submit';
         setFileIssue(null);
-        return submission.submit('submit', orderFields, file);
+        return submission.submit('submit', preview.fields, preview.file);
+    };
+
+    const confirmDuplicate = () => {
+        const confirmed = confirmedPreview.current;
+        // The duplicate button may retry only the exact order that was reviewed.
+        if (confirmed && confirmed.file === file &&
+            Object.entries(orderFields).every(([key, value]) => confirmed.fields[key as keyof NewOrderFields] === value)) {
+            return submission.submitAnyway();
+        }
+        submission.dismissDuplicate();
+        openPreview();
     };
 
     // New handler for saving a draft
@@ -391,7 +422,7 @@ export const NewOrderPage: React.FC = () => {
                                         <span className="flex h-8 w-8 shrink-0 items-center justify-center bg-carbon-gray-100 text-xs font-black text-white">02</span>
                                         <p className="text-xs font-bold uppercase tracking-[0.18em] text-black">Upload your work</p>
                                     </div>
-                                    <FileFeedback focusOnError feedback={fileIssue} onRetry={() => { if (retryOperation.current === 'save') handleSaveDraft(); else handleSubmitOrder(); }} onCheckOrders={() => { invalidateApiCache(); handleTabChange(retryOperation.current === 'save' ? 'drafts' : 'orders'); }} />
+                                    <FileFeedback focusOnError feedback={fileIssue} onRetry={() => { if (retryOperation.current === 'save') handleSaveDraft(); else openPreview(); }} onCheckOrders={() => { invalidateApiCache(); handleTabChange(retryOperation.current === 'save' ? 'drafts' : 'orders'); }} />
                                     <div className="[&>div]:mb-0">
                                         {file && isFileValidated ? (
                                             <div className="border border-[#8d8d8d] bg-carbon-gray-100 p-2 shadow-[0_8px_20px_rgba(22,22,22,0.12)] sm:p-3">
@@ -460,21 +491,26 @@ export const NewOrderPage: React.FC = () => {
                                         hasFile={!!file && isFileValidated}
                                         storageAvailable={submission.storageAvailable}
                                         duplicateOrderId={submission.duplicateOrderId}
-                                        onRetry={() => void submission.retry(file)}
+                                        onRetry={() => {
+                                            if (submission.hasUnresolved) void submission.retry(file);
+                                            else if (retryOperation.current === 'save') void handleSaveDraft();
+                                            else openPreview();
+                                        }}
                                         onCheck={() => void submission.check()}
                                         onStartOver={() => submission.startOver()}
-                                        onSubmitAnyway={() => void submission.submitAnyway()}
+                                        onSubmitAnyway={() => void confirmDuplicate()}
                                         onDismissDuplicate={() => submission.dismissDuplicate()}
                                         onViewOrder={(orderId) => navigate(`/checkout/${orderId}`)}
                                     />
                                 </div>
                                 <OrderSummary
                                     estimate={estimate}
+                                    pricingPending={pricingPending}
                                     isSubmitting={isSubmissionLocked}
                                     headingRef={summaryHeadingRef}
-                                    onSubmit={handleSubmitOrder}
+                                    onPreview={openPreview}
                                     onSaveDraft={handleSaveDraft}
-                                    isReady={!!selectedShopId && !!validationResult?.passed && !!orderName.trim()}
+                                    isReady={!!selectedShopId && isFileValidated && !!orderName.trim()}
                                     paperSize={paperSize}
                                     setPaperSize={setPaperSize}
                                     pageCount={pageCount}
@@ -493,10 +529,14 @@ export const NewOrderPage: React.FC = () => {
                         </aside>
                         <MobileActionBar
                             total={estimate?.total ?? null}
+                            pricingPending={pricingPending}
                             summaryRef={summaryRef}
                             headingRef={summaryHeadingRef}
-                            hidden={alertState.isOpen || isChangePasswordOpen}
+                            hidden={alertState.isOpen || isChangePasswordOpen || !!preview}
                         />
+                        {preview && (
+                            <OrderPreviewDialog preview={preview} onBack={() => setPreview(null)} onConfirm={confirmPreview} />
+                        )}
                     </div>
                 )}
 

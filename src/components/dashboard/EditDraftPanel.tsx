@@ -11,14 +11,15 @@ import type { PaymentMethod, DraftSettings, SubmitOrderResponse } from '../../se
 import type { PrintShop, OrderEstimate } from '../../services/orderService';
 import type { DraftOrder } from './MyDraftsList';
 
-import { prepareDocument, submissionFileFeedback, type FileFeedback as Feedback } from '../../services/documentPreparation';
+import { DOCX_MIME_TYPE, prepareDocument, submissionFileFeedback, type FileFeedback as Feedback } from '../../services/documentPreparation';
 import { FileFeedback } from '../orders/FileFeedback';
+import { OrderPreviewDialog, type OrderPreview } from '../orders/OrderPreviewDialog';
 import { MobileActionBar } from '../orders/MobileActionBar';
 import { SubmissionStatus } from '../orders/SubmissionStatus';
 import { useRecoverableSubmission } from '../../hooks/useRecoverableSubmission';
 
 type DraftAction = 'submit' | 'save';
-type DraftFields = DraftSettings & { pageCount: number };
+type DraftFields = DraftSettings & { pageCount: number; expectedVersion?: number };
 
 type PreviewKind = 'image' | 'pdf' | 'document';
 
@@ -39,6 +40,7 @@ interface EditDraftPanelProps {
 export const EditDraftPanel: React.FC<EditDraftPanelProps> = ({ draft, shops, onCancel, onSuccess }) => {
  const [selectedShopId, setSelectedShopId] = useState<string | null>(draft.shopId);
  const [newFile, setNewFile] = useState<File | null>(null);
+ const [preview, setPreview] = useState<OrderPreview<DraftFields> | null>(null);
  const [hasFile, setHasFile] = useState(true);
  const [isValidating, setIsValidating] = useState(false);
  const [paperSize, setPaperSize] = useState<string>(draft.paperSize || 'A4');
@@ -95,7 +97,7 @@ export const EditDraftPanel: React.FC<EditDraftPanelProps> = ({ draft, shops, on
  paymentMethod: fields.paymentMethod,
  };
  const send = action === 'submit' ? orderService.submitDraftChanges : orderService.saveDraftChanges;
- return send(draft.id, settings, file, draft.draftVersion, key);
+ return send(draft.id, settings, file, fields.expectedVersion ?? draft.draftVersion, key);
  },
  checkOperation: (key) => orderService.getOperation<SubmitOrderResponse>(key),
  restore: (fields) => {
@@ -127,12 +129,13 @@ export const EditDraftPanel: React.FC<EditDraftPanelProps> = ({ draft, shops, on
  if (submissionReady) saveFields({ shopId: shopForFields, paperSize, printColorMode, orderName, orientation, copies, paymentMethod, pageCount });
  }, [submissionReady, saveFields, shopForFields, paperSize, printColorMode, orderName, orientation, copies, paymentMethod, pageCount]);
 
+ const pricingPending = hasFile && validationResult?.passed === true && newFile?.type === DOCX_MIME_TYPE;
  const estimate = React.useMemo<OrderEstimate | null>(() => {
- if (!selectedShopId || !hasFile || !validationResult?.passed) return null;
+ if (!selectedShopId || !hasFile || !validationResult?.passed || pricingPending) return null;
 
  const shop = shops.find(candidate => candidate.id === selectedShopId);
  return shop ? estimatePrint(shop.pricing_matrix, paperSize, printColorMode, pageCount, copies) : null;
- }, [copies, hasFile, pageCount, paperSize, printColorMode, selectedShopId, shops, validationResult?.passed]);
+ }, [copies, hasFile, pageCount, paperSize, pricingPending, printColorMode, selectedShopId, shops, validationResult?.passed]);
 
  const replacementPreviewKind = newFile ? getPreviewKind(newFile.name, newFile.type) : 'document';
  const isFileValidated = hasFile && validationResult?.passed === true;
@@ -223,8 +226,8 @@ export const EditDraftPanel: React.FC<EditDraftPanelProps> = ({ draft, shops, on
   setIsValidating(false);
  };
 
- const startSubmission = (action: DraftAction) => {
-  if (isSubmissionLocked || !selectedShopId || !isFileValidated || !orderName.trim()) return;
+ const prepareAction = (action: DraftAction) => {
+  if (!submissionReady || isSubmissionLocked || isValidating || !selectedShopId || !isFileValidated || !orderName.trim()) return;
 
   // SAFEGUARD: Prevent corrupted orders if they change shops but don't re-upload
   if (selectedShopId !== draft.shopId && !newFile) {
@@ -238,12 +241,38 @@ export const EditDraftPanel: React.FC<EditDraftPanelProps> = ({ draft, shops, on
    return;
   }
 
-  retryOperation.current = action;
-  setFileIssue(null);
-  return submission.submit(action, { shopId: selectedShopId, paperSize, printColorMode, orderName, orientation, copies, paymentMethod, pageCount }, newFile);
+  return { shopId: selectedShopId, paperSize, printColorMode, orderName, orientation, copies, paymentMethod, pageCount, expectedVersion: draft.draftVersion };
  };
- const handleSubmitOrder = () => startSubmission('submit');
- const handleSaveDraftChanges = () => startSubmission('save');
+
+ const openPreview = () => {
+  const fields = prepareAction('submit');
+  if (!fields) return;
+  setPreview({
+   fields,
+   shopName: shops.find(shop => shop.id === fields.shopId)?.name ?? draft.shopName,
+   fileName: newFile?.name || draft.originalFileName || draft.fileName,
+   file: newFile,
+   storedFileUrl: newFile ? undefined : draft.fileUrl,
+   pageCount,
+   estimatedTotal: estimate?.total ?? null,
+  });
+ };
+
+ const confirmPreview = () => {
+  if (!preview || isSubmissionLocked) return;
+  setPreview(null);
+  retryOperation.current = 'submit';
+  setFileIssue(null);
+  return submission.submit('submit', preview.fields, preview.file);
+ };
+
+ const handleSaveDraftChanges = () => {
+  const fields = prepareAction('save');
+  if (!fields) return;
+  retryOperation.current = 'save';
+  setFileIssue(null);
+  return submission.submit('save', fields, newFile);
+ };
 
  return (
  <div className="mx-auto max-w-7xl animate-slide-fade pb-20 xl:pb-0">
@@ -286,7 +315,7 @@ export const EditDraftPanel: React.FC<EditDraftPanelProps> = ({ draft, shops, on
  </div>
  </div>
 
- <FileFeedback focusOnError feedback={fileIssue} onRetry={() => { if (retryOperation.current === 'save') handleSaveDraftChanges(); else handleSubmitOrder(); }} checkLabel="View drafts" onCheckOrders={() => { invalidateApiCache(); onCancel(); }} />
+ <FileFeedback focusOnError feedback={fileIssue} onRetry={() => { if (retryOperation.current === 'save') handleSaveDraftChanges(); else openPreview(); }} checkLabel="View drafts" onCheckOrders={() => { invalidateApiCache(); onCancel(); }} />
  {!isFileValidated ? (
  <div className="[&>div]:mb-0">
  <FileUploadZone
@@ -388,7 +417,11 @@ export const EditDraftPanel: React.FC<EditDraftPanelProps> = ({ draft, shops, on
  hasFile={!!newFile && isFileValidated}
  storageAvailable={submission.storageAvailable}
  duplicateOrderId={submission.duplicateOrderId}
- onRetry={() => void submission.retry(newFile)}
+ onRetry={() => {
+ if (submission.hasUnresolved) void submission.retry(newFile);
+ else if (retryOperation.current === 'save') void handleSaveDraftChanges();
+ else openPreview();
+ }}
  onCheck={() => void submission.check()}
  onStartOver={() => submission.startOver()}
  onSubmitAnyway={() => void submission.submitAnyway()}
@@ -399,8 +432,9 @@ export const EditDraftPanel: React.FC<EditDraftPanelProps> = ({ draft, shops, on
  <OrderSummary
  headingRef={summaryHeadingRef}
  estimate={estimate}
+ pricingPending={pricingPending}
  isSubmitting={isSubmissionLocked}
- onSubmit={handleSubmitOrder}
+ onPreview={openPreview}
  onSaveDraft={handleSaveDraftChanges}
  isReady={!!selectedShopId && isFileValidated && !!orderName.trim()}
  paperSize={paperSize}
@@ -421,7 +455,8 @@ export const EditDraftPanel: React.FC<EditDraftPanelProps> = ({ draft, shops, on
  </aside>
  </div>
 
- <MobileActionBar total={estimate?.total ?? null} summaryRef={summaryRef} headingRef={summaryHeadingRef} hidden={alertState.isOpen} />
+ <MobileActionBar total={estimate?.total ?? null} pricingPending={pricingPending} summaryRef={summaryRef} headingRef={summaryHeadingRef} hidden={alertState.isOpen || !!preview} />
+ {preview && <OrderPreviewDialog preview={preview} onBack={() => setPreview(null)} onConfirm={confirmPreview} />}
 
  <AlertModal
  isOpen={alertState.isOpen}

@@ -10,8 +10,9 @@ interface OrderSummaryProps {
     basePrice: number;
     colorAdditive: number;
   } | null;
+  pricingPending?: boolean;
   isSubmitting: boolean;
-  onSubmit: () => void;
+  onPreview: () => void;
   onSaveDraft: () => void;
   isReady: boolean;
   paperSize: string;
@@ -30,8 +31,9 @@ interface OrderSummaryProps {
 
 export const OrderSummary: React.FC<OrderSummaryProps> = ({
   estimate,
+  pricingPending,
   isSubmitting,
-  onSubmit,
+  onPreview,
   onSaveDraft,
   isReady,
   paperSize,
@@ -256,17 +258,18 @@ export const OrderSummary: React.FC<OrderSummaryProps> = ({
         </div>
       ) : (
         <div className="grow flex items-center justify-center text-gray-400 text-sm text-center">
-          Select a shop and upload a file to view pricing.
+          {pricingPending ? 'Page count and price are calculated after DOCX conversion.' : 'Select a shop and upload a file to view pricing.'}
         </div>
       )}
 
       <div className="mt-auto">
         <button
-          onClick={onSubmit}
+          type="button"
+          onClick={onPreview}
           disabled={!isReady || isSubmitting}
           className="w-full min-h-11 bg-carbon-blue-60 hover:bg-carbon-blue-70 text-white font-bold py-2 mb-3 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
         >
-          {isSubmitting ? "PROCESSING..." : "SUBMIT ORDER"}
+          {isSubmitting ? "PROCESSING..." : "Preview order"}
         </button>
         <button
           onClick={onSaveDraft}
