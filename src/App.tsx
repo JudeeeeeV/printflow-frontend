@@ -8,6 +8,7 @@ import { shopService } from './services/shopService';
 
 // Keep the sign-in page small; load each workspace only when it is visited.
 const MicrosoftCallbackPage = lazy(() => import('./pages/AuthPage/MicrosoftCallbackPage').then(m => ({ default: m.MicrosoftCallbackPage })));
+const PrivacyPage = lazy(() => import('./pages/PrivacyPage/PrivacyPage').then(m => ({ default: m.PrivacyPage })));
 const NewOrderPage = lazy(() => {
  // Fetch the directory while the order-page chunk downloads, instead of after it mounts.
  void shopService.getShops().catch(() => undefined);
@@ -30,6 +31,7 @@ const router = createBrowserRouter(createRoutesFromElements(
  <Route path="/" element={<Navigate to="/auth" replace />} />
  <Route path="/auth" element={<AuthPage />} />
  <Route path="/auth/microsoft/callback" element={<MicrosoftCallbackPage />} />
+ <Route path="/privacy" element={<PrivacyPage />} />
  <Route path="/unauthorized" element={<UnauthorizedPage />} />
  <Route path="/new-order" element={
  <ProtectedRoute allowedRoles={['Student']}>

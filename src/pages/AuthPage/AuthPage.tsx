@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { RegistrationForm } from '../../components/auth/RegistrationForm/RegistrationForm';
 import { LoginForm } from '../../components/auth/LoginForm/LoginForm';
 import { ForgotPasswordForm } from '../../components/auth/ForgotPasswordForm/ForgotPasswordForm';
@@ -128,6 +128,12 @@ export const AuthPage: React.FC = () => {
                                     )}
                                 </div>
                             </div>
+                            <p className="mt-3 text-center text-sm text-gray-500">
+                                See how we use your data in our{' '}
+                                <Link to="/privacy" className="py-3 font-semibold text-carbon-blue-60 hover:text-carbon-blue-70">
+                                    privacy notice
+                                </Link>.
+                            </p>
                         </div>
                     </div>
                 </div>
