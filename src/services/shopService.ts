@@ -19,6 +19,7 @@ type MyShop = { pricing_matrix?: unknown } & GcashQr & Partial<ShopSettingsValue
  name: string;
  status: string;
  verification_status: string;
+ verification_rejection_reason?: string | null;
  availability_override?: boolean;
  opens_at?: string;
  closes_at?: string;
@@ -54,7 +55,7 @@ export const shopService = {
  getMyShop(): Promise<MyShop> {
  // Share concurrent layout/dashboard requests, without caching private data.
  if (!pendingShop) {
- pendingShop = apiClient<MyShop>('/shops/me').finally(() => { pendingShop = null; });
+ pendingShop = apiClient<MyShop>('/shops/me', { cache: 'no-store' }).finally(() => { pendingShop = null; });
  }
  return pendingShop;
  },
