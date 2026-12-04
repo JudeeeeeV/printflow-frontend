@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   Download,
   ChartLine,
@@ -23,7 +23,7 @@ import {
 } from 'recharts';
 import { apiClient } from '../../services/apiClient';
 import { useDataEvents } from '../../hooks/useDataEvents';
-import { orderService } from '../../services/orderService';
+import { customRangeError, formatReportDay, presetRange, rangeQuery, type DatePreset, type DateRange } from './analyticsRange';
 import { AnalyticsSkeleton } from './AnalyticsSkeleton';
 import { Renew } from '@carbon/icons-react';
 import { AlertModal } from '../../components/common/AlertModal';
@@ -133,7 +133,13 @@ const StatusBadge = ({ state }: { state: string }) => {
 };
 
 // ── Date Presets ──
-type DatePreset = 'TODAY' | 'WEEK' | 'MONTH' | 'YEAR' | 'ALL' | 'CUSTOM';
+type AppliedSelection =
+  | { preset: Exclude<DatePreset, 'CUSTOM'> }
+  | { preset: 'CUSTOM'; range: DateRange };
+
+const INITIAL_SELECTION: AppliedSelection = { preset: 'ALL' };
+const TABLE_PAGE_SIZE = 5;
+const activityDate = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila' });
 
 interface AnalyticsOrder {
   paymentMethod?: string;
@@ -169,75 +175,6 @@ interface AnalyticsData {
   recentOrders: AnalyticsOrder[];
 }
 
-interface ShopOrderExport {
-  payment_method?: string;
-  payment_status?: string;
-  acceptance_status?: string;
-  id: string;
-  client_id?: string | null;
-  state: string;
-  total: number | string | null;
-  page_count?: number | null;
-  created_at: string;
-  assets?: Array<{ file_url?: string | null }> | null;
-}
-
-const getDateRange = (
-  preset: DatePreset,
-): { startDate?: string; endDate?: string } => {
-  const now = new Date();
-  const endDate = now.toISOString();
-
-  switch (preset) {
-    case 'TODAY': {
-      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      return { startDate: start.toISOString(), endDate };
-    }
-    case 'WEEK': {
-      const day = now.getDay();
-      const diff = day === 0 ? 6 : day - 1; // Monday as start
-      const start = new Date(
-        now.getFullYear(),
-        now.getMonth(),
-        now.getDate() - diff,
-      );
-      return { startDate: start.toISOString(), endDate };
-    }
-    case 'MONTH': {
-      const start = new Date(now.getFullYear(), now.getMonth(), 1);
-      return { startDate: start.toISOString(), endDate };
-    }
-    case 'YEAR': {
-      const start = new Date(now.getFullYear(), 0, 1);
-      return { startDate: start.toISOString(), endDate };
-    }
-    case 'ALL':
-    default:
-      return {};
-  }
-};
-
-const requestAnalytics = async (
-  preset: DatePreset,
-  customStart?: string,
-  customEnd?: string,
-): Promise<AnalyticsData> => {
-  let params = '';
-  if (preset === 'CUSTOM' && customStart && customEnd) {
-    const startISO = new Date(customStart).toISOString();
-    const endISO = new Date(`${customEnd}T23:59:59`).toISOString();
-    params = `?startDate=${startISO}&endDate=${endISO}`;
-  } else if (preset !== 'ALL') {
-    const { startDate, endDate } = getDateRange(preset);
-    if (startDate && endDate) {
-      params = `?startDate=${startDate}&endDate=${endDate}`;
-    }
-  }
-
-  return apiClient<AnalyticsData>(`/analytics${params}`, { method: 'GET' });
-};
-
-// ── Chart Colors ──
 const COLOR_PALETTE = ['#0f62fe', '#161616']; // Carbon blue (Color), Carbon gray (B&W)
 const PAPER_PALETTE = ['#8d8d8d', '#0f62fe', '#161616']; // Gray (Short), blue (A4), black (Long)
 
@@ -250,7 +187,7 @@ const ComboTooltip = ({ active, payload, label }: ComboTooltipProps) => {
   if (!active || !payload?.length) return null;
   return (
     <div className="border border-black bg-white px-4 py-3 text-sm shadow-[0_8px_20px_rgba(22,22,22,0.12)]">
-      <p className="mb-2 font-black text-carbon-gray-100">{label}</p>
+      <p className="mb-2 font-black text-carbon-gray-100">{formatReportDay(String(label ?? ''))}</p>
       {payload.map((entry, i) => (
         <p key={i} className="flex items-center text-gray-600">
           <span
@@ -282,9 +219,10 @@ const renderCenterLabel = (total: number, label: string) => (
 );
 
 export const ShopAnalyticsPage: React.FC = () => {
-  const [analyticsData, setAnalyticsData] = useState<AnalyticsData | null>(
-    null,
-  );
+  const [report, setReport] = useState<{ data: AnalyticsData; range: DateRange | null } | null>(null);
+  const analyticsData = report?.data;
+  const appliedSelection = useRef<AppliedSelection>(INITIAL_SELECTION);
+  const activeRequest = useRef<AbortController | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
@@ -292,7 +230,7 @@ export const ShopAnalyticsPage: React.FC = () => {
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
   const [tablePage, setTablePage] = useState(1);
-  const TABLE_PAGE_SIZE = 5;
+  const rangeError = customStart && customEnd ? customRangeError(customStart, customEnd) : '';
 
   const [alertState, setAlertState] = useState<{
     isOpen: boolean;
@@ -308,116 +246,78 @@ export const ShopAnalyticsPage: React.FC = () => {
     setAlertState({ isOpen: true, message, type, title });
   };
 
-  const fetchAnalytics = useCallback(
-    async (preset: DatePreset, cStart?: string, cEnd?: string) => {
-      try {
-        const data = await requestAnalytics(preset, cStart, cEnd);
-        setAnalyticsData(data);
-      } catch (err: unknown) {
-        setError(err instanceof Error ? err.message : 'An error occurred');
-      } finally {
-        setIsLoading(false);
-      }
-    },
-    [],
-  );
-
-  useEffect(() => {
-    let isCurrent = true;
-
-    void requestAnalytics('ALL')
-      .then((data) => {
-        if (isCurrent) setAnalyticsData(data);
-      })
-      .catch((err: unknown) => {
-        if (isCurrent) {
-          setError(err instanceof Error ? err.message : 'An error occurred');
-        }
-      })
-      .finally(() => {
-        if (isCurrent) setIsLoading(false);
+  const refreshAnalytics = useCallback(async () => {
+    activeRequest.current?.abort();
+    const controller = new AbortController();
+    activeRequest.current = controller;
+    const selection = appliedSelection.current;
+    const range = selection.preset === 'CUSTOM' ? selection.range : presetRange(selection.preset);
+    setIsLoading(true);
+    setError(null);
+    try {
+      const data = await apiClient<AnalyticsData>(`/analytics${rangeQuery(range)}`, {
+        cache: 'no-store',
+        signal: controller.signal,
       });
-
-    return () => {
-      isCurrent = false;
-    };
+      if (controller.signal.aborted) return;
+      setReport({ data, range });
+      setTablePage(page => Math.min(page, Math.max(1, Math.ceil(data.recentOrders.length / TABLE_PAGE_SIZE))));
+    } catch (err: unknown) {
+      if (!controller.signal.aborted) {
+        setError(err instanceof Error ? err.message : 'Unable to load this reporting range.');
+      }
+    } finally {
+      if (!controller.signal.aborted) setIsLoading(false);
+    }
   }, []);
 
-  useDataEvents(['orders', 'receipts', 'print-jobs'], () => {
-    if (datePreset === 'CUSTOM' && (!customStart || !customEnd)) return;
-    void fetchAnalytics(datePreset, customStart || undefined, customEnd || undefined);
-  });
+  useEffect(() => {
+    const timer = window.setTimeout(() => void refreshAnalytics(), 0);
+    return () => {
+      window.clearTimeout(timer);
+      activeRequest.current?.abort();
+    };
+  }, [refreshAnalytics]);
+
+  useDataEvents(['orders', 'receipts', 'print-jobs'], refreshAnalytics);
+
+  const applyRange = (selection: AppliedSelection) => {
+    appliedSelection.current = selection;
+    setTablePage(1);
+    void refreshAnalytics();
+  };
 
   const handlePresetChange = (preset: DatePreset) => {
     setDatePreset(preset);
-    if (preset !== 'CUSTOM') {
-      setIsLoading(true);
-      setError(null);
-      void fetchAnalytics(preset);
-    }
+    if (preset !== 'CUSTOM') applyRange({ preset });
   };
 
   const handleCustomApply = () => {
-    if (customStart && customEnd) {
-      setIsLoading(true);
-      setError(null);
-      void fetchAnalytics('CUSTOM', customStart, customEnd);
-    }
+    if (customRangeError(customStart, customEnd)) return;
+    applyRange({ preset: 'CUSTOM', range: { dateFrom: customStart, dateTo: customEnd } });
   };
 
   const handleExportCSV = async () => {
+    if (!report || isLoading || error || isExporting) return;
+    const { range } = report;
     setIsExporting(true);
     try {
-      const orders = (await orderService.getShopOrders()) as ShopOrderExport[];
-      const headers = [
-        'Order ID',
-        'Client ID',
-        'Status',
-        'Payment Method',
-        'Payment Status',
-        'Shop Acceptance',
-        'Total',
-        'Pages',
-        'Date Created',
-        'File Name',
-      ];
-      const rows = orders.map((o) => {
-        let fileName = 'No File';
-        if (o.assets && o.assets.length > 0 && o.assets[0].file_url) {
-          const urlParts = o.assets[0].file_url.split('/');
-          const rawName = decodeURIComponent(urlParts[urlParts.length - 1]);
-          const match = rawName.match(/-\d{13}-(.+)$/);
-          fileName = match ? match[1] : rawName;
-        }
-        return [
-          o.id,
-          o.client_id || '',
-          o.state,
-          o.payment_method || '',
-          o.payment_status || '',
-          o.acceptance_status || '',
-          o.total,
-          o.page_count || 0,
-          new Date(o.created_at).toLocaleString(),
-          fileName,
-        ]
-          .map((field) => `"${String(field).replace(/"/g, '""')}"`)
-          .join(',');
-      });
-      const csvContent = [headers.join(','), ...rows].join('\n');
-      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const csv = await apiClient<string>(`/analytics/export${rangeQuery(range)}`, { cache: 'no-store' });
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
-      link.setAttribute('href', url);
-      link.setAttribute(
-        'download',
-        `shop_orders_export_${new Date().toISOString().split('T')[0]}.csv`,
-      );
+      link.href = url;
+      link.download = range
+        ? `shop_orders_${range.dateFrom}_to_${range.dateTo}.csv`
+        : 'shop_orders_all_time.csv';
       document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-    } catch (err) {
-      console.error('Failed to export CSV', err);
+      try {
+        link.click();
+      } finally {
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 0);
+      }
+    } catch {
       showAlert('Failed to export CSV data', 'error', 'Export Failed');
     } finally {
       setIsExporting(false);
@@ -477,6 +377,9 @@ export const ShopAnalyticsPage: React.FC = () => {
           <p className="mt-3 border-l-4 border-gray-300 bg-carbon-gray-10 px-4 py-3 text-sm leading-relaxed text-gray-700">
             {error}
           </p>
+          <button type="button" onClick={() => void refreshAnalytics()} className="mt-4 min-h-11 border border-black px-4 text-sm font-bold focus-visible:outline-carbon-blue-60">
+            Retry
+          </button>
         </div>
       </div>
     );
@@ -524,7 +427,7 @@ export const ShopAnalyticsPage: React.FC = () => {
                     Reporting range
                   </p>
                   <p className="mt-0.5 text-sm font-semibold text-carbon-gray-100">
-                    Choose which period to analyze
+                    Orders created during the reporting period (Manila time)
                   </p>
                 </div>
               </div>
@@ -558,6 +461,9 @@ export const ShopAnalyticsPage: React.FC = () => {
                       id="analytics-start-date"
                       type="date"
                       value={customStart}
+                      max={customEnd || undefined}
+                      aria-invalid={!!rangeError}
+                      aria-describedby={rangeError ? 'analytics-range-error' : undefined}
                       onChange={(e) => setCustomStart(e.target.value)}
                       className="min-h-11 w-full border border-black bg-white px-3 py-2 text-sm font-semibold text-gray-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-carbon-blue-60"
                     />
@@ -573,24 +479,32 @@ export const ShopAnalyticsPage: React.FC = () => {
                       id="analytics-end-date"
                       type="date"
                       value={customEnd}
+                      min={customStart || undefined}
+                      aria-invalid={!!rangeError}
+                      aria-describedby={rangeError ? 'analytics-range-error' : undefined}
                       onChange={(e) => setCustomEnd(e.target.value)}
                       className="min-h-11 w-full border border-black bg-white px-3 py-2 text-sm font-semibold text-gray-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-carbon-blue-60"
                     />
                   </label>
                   <button
                     onClick={handleCustomApply}
-                    disabled={!customStart || !customEnd}
+                    disabled={!customStart || !customEnd || !!rangeError}
                     className="min-h-11 bg-carbon-gray-100 px-5 py-2 text-xs font-bold text-white transition-colors hover:bg-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-carbon-blue-60 disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none"
                   >
                     Apply
                   </button>
+                  {rangeError && (
+                    <p id="analytics-range-error" role="alert" className="text-sm font-semibold text-red-700 sm:col-span-4">
+                      {rangeError}
+                    </p>
+                  )}
                 </div>
               )}
             </div>
 
             <button
               onClick={handleExportCSV}
-              disabled={isExporting}
+              disabled={isExporting || isLoading || !!error || !report}
               aria-busy={isExporting}
               className="flex min-h-12 w-full shrink-0 items-center justify-center gap-2 bg-carbon-blue-60 px-6 py-3 text-sm font-bold text-white transition-colors hover:bg-carbon-blue-70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-carbon-blue-60 disabled:cursor-wait disabled:opacity-60 motion-reduce:transition-none xl:w-auto"
             >
@@ -599,6 +513,19 @@ export const ShopAnalyticsPage: React.FC = () => {
             </button>
           </div>
         </section>
+
+        <p role="status" className="text-sm text-gray-700">
+          {report?.range ? `Showing ${formatReportDay(report.range.dateFrom)} – ${formatReportDay(report.range.dateTo)}` : 'Showing all time'}
+          {isLoading && ' · Updating report…'}
+        </p>
+        {error && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 border-l-4 border-red-600 bg-red-50 p-4 text-sm">
+            <p>{error}</p>
+            <button type="button" onClick={() => void refreshAnalytics()} className="min-h-11 border border-black bg-white px-4 font-bold focus-visible:outline-carbon-blue-60">
+              Retry
+            </button>
+          </div>
+        )}
 
         {/* ── KPI Cards ── */}
         <section
@@ -713,6 +640,7 @@ export const ShopAnalyticsPage: React.FC = () => {
                   />
                   <XAxis
                     dataKey="date"
+                    tickFormatter={formatReportDay}
                     axisLine={false}
                     tickLine={false}
                     tick={{ fontSize: 10, fill: '#6B7280' }}
@@ -992,7 +920,7 @@ export const ShopAnalyticsPage: React.FC = () => {
                             })}
                           </td>
                           <td className="whitespace-nowrap px-6 py-4 font-medium text-gray-600">
-                            {new Date(order.createdAt).toLocaleDateString()}
+                            {activityDate.format(new Date(order.createdAt))}
                           </td>
                           <td className="px-6 py-4">
                             <StatusBadge state={order.state} />
