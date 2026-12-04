@@ -5,13 +5,14 @@ const KEYBOARD_VIEWPORT_RATIO = 0.75;
 
 interface MobileActionBarProps {
   total: number | null;
+  pricingPending?: boolean;
   summaryRef: React.RefObject<HTMLElement | null>;
   headingRef: React.RefObject<HTMLElement | null>;
   hidden?: boolean;
 }
 
 /** Below the two-column layout, keeps the order summary one tap away. */
-export const MobileActionBar: React.FC<MobileActionBarProps> = ({ total, summaryRef, headingRef, hidden = false }) => {
+export const MobileActionBar: React.FC<MobileActionBarProps> = ({ total, pricingPending, summaryRef, headingRef, hidden = false }) => {
   const [summaryVisible, setSummaryVisible] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
 
@@ -63,14 +64,14 @@ export const MobileActionBar: React.FC<MobileActionBarProps> = ({ total, summary
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-4">
         <div className="min-w-0">
           <p className="text-xs font-bold uppercase tracking-wider text-gray-600">Estimated total</p>
-          <p className="text-lg font-black text-carbon-gray-100">{total === null ? 'Add a file to see it' : `₱${total.toFixed(2)}`}</p>
+          <p className="text-lg font-black text-carbon-gray-100">{pricingPending ? 'Calculated after conversion' : total === null ? 'Add a file to see it' : `₱${total.toFixed(2)}`}</p>
         </div>
         <button
           type="button"
           onClick={reviewOrder}
           className="min-h-11 shrink-0 cursor-pointer bg-carbon-blue-60 px-5 py-2 text-sm font-bold text-white transition-colors hover:bg-carbon-blue-70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-carbon-blue-60 motion-reduce:transition-none"
         >
-          Review order
+          Order summary
         </button>
       </div>
     </div>

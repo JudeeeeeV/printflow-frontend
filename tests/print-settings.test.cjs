@@ -51,12 +51,13 @@ function fixture(kind = 'new', busy = false, draftOverrides = {}, options = {}) 
     saveDraftChanges: async (...args) => { calls.push(['update', ...args]); return { orderId: 'draft' }; },
     submitDraftChanges: async (...args) => { calls.push(['submitDraft', ...args]); return { orderId: 'draft' }; },
     getOperation: async () => { operationReads++; return operationStatus(); }, deleteDraft: async (...args) => calls.push(['delete', ...args]) };
-  const markers = { ShopSelector: () => null, FileUploadZone: () => null, SubmissionStatus: () => null, MobileActionBar: () => null };
+  const markers = { ShopSelector: () => null, FileUploadZone: () => null, SubmissionStatus: () => null, MobileActionBar: () => null, OrderPreviewDialog: () => null };
   const mocks = { '../../services/shopPricing': require('../src/services/shopPricing.ts'), react, 'react/jsx-runtime': runtime, '@carbon/icons-react': { ArrowLeft: component, Document: component },
     '../../services/orderService': { orderService: services }, '../../services/shopService': { shopService: { invalidateShops() {}, getShops: async () => options.shops || [shop] } },
     '../../services/apiClient': { apiClient: async () => ({}), invalidateApiCache: () => cacheInvalidations++, clearAuthTokens() {} },
     '../../components/orders/SubmissionStatus': markers, '../orders/SubmissionStatus': markers,
     '../../components/orders/MobileActionBar': markers, '../orders/MobileActionBar': markers,
+    '../../components/orders/OrderPreviewDialog': markers, '../orders/OrderPreviewDialog': markers,
     '../../hooks/useDataEvents': { useDataEvents: (resources, callback) => { if (resources.includes('shops')) options.refreshShop = callback; } },
     'react-router-dom': { useNavigate: () => target => navigation.push(target), useSearchParams: () => [new URLSearchParams(), () => {}] },
     '../../components/orders/ShopSelector/ShopSelector': markers, '../orders/ShopSelector/ShopSelector': markers,
@@ -92,8 +93,11 @@ function fixture(kind = 'new', busy = false, draftOverrides = {}, options = {}) 
   };
   const flush = async () => { await new Promise(resolve => setImmediate(resolve)); render(); };
   const summary = () => nodes(tree).find(node => node.type === OrderSummary).props;
+  const preview = () => nodes(tree).find(node => node.type === markers.OrderPreviewDialog)?.props;
+  const openPreview = () => { summary().onPreview(); render(); return preview(); };
+  const submit = () => openPreview()?.onConfirm();
   render();
-  return { recovery, calls, services, navigation, render, flush, summary, invalidations: () => cacheInvalidations, operationReads: () => operationReads,
+  return { preview, openPreview, submit, recovery, calls, services, navigation, render, flush, summary, invalidations: () => cacheInvalidations, operationReads: () => operationReads,
     setOperationStatus: value => { operationStatus = () => value; },
     status: () => nodes(tree).find(node => node.type === markers.SubmissionStatus).props,
     feedback: () => nodes(tree).find(node => node.type === component && node.props.feedback)?.props,
@@ -147,7 +151,7 @@ test('new-order estimate and submissions carry selected orientation and copies',
   assert.equal(f.summary().estimate.total,60); // (Short 2 + Color 3) x 4 pages x 3 copies
   assert.equal(f.summary().estimate.pageCount,4);
   assert.equal(f.summary().isReady,true);
-  await f.summary().onSubmit();
+  await f.submit();
   assert.deepEqual(f.calls[0].slice(5,9),['New order','LANDSCAPE',3,'GCASH']);
   assert.deepEqual(f.navigation,['/checkout/created']);
   assert.ok(text(f.tree()).includes('Uploaded file preview'));
@@ -172,7 +176,7 @@ test('draft editing retains settings, reprices, and updates before submission wi
   assert.equal(f.calls[0][1],'draft');
   assert.deepEqual([f.calls[0][2].orderName,f.calls[0][2].orientation,f.calls[0][2].copies,f.calls[0][2].paymentMethod],['Saved','PORTRAIT',3,'GCASH']);
   assert.equal(f.calls[0][3],null,'No replacement file is sent');
-  f.render(); await f.summary().onSubmit();
+  f.render(); await f.submit();
   assert.deepEqual(f.calls.map(call=>call[0]),['update','submitDraft'],'Saving and submitting are one request each');
   assert.ok(text(f.tree()).includes('Uploaded file preview'));
   assert.ok(text(f.tree()).includes('Printing uses the selected paper size and orientation.'));
@@ -180,7 +184,7 @@ test('draft editing retains settings, reprices, and updates before submission wi
 
 test('submission disables the student print controls while its request remains pending', async () => {
   const f = fixture('new',true); await f.flush(); f.selectShop(); await f.selectFile();
-  f.summary().setOrderName('Busy'); f.render(); void f.summary().onSubmit(); await f.flush();
+  f.summary().setOrderName('Busy'); f.render(); void f.submit(); await f.flush();
   assert.equal(f.summary().isSubmitting,true);
   const tree = OrderSummary(f.summary());
   assert.equal(button(tree,'Portrait').props.disabled,true);
@@ -201,18 +205,18 @@ test('order service serializes orientation and copies in multipart and draft JSO
 });
 
 test('cash choice is retained in new orders, saved drafts and draft replacement files', async () => {
-  for (const operation of ['onSubmit','onSaveDraft']) {
+  for (const operation of ['onPreview','onSaveDraft']) {
     const f = fixture(); await f.flush(); f.selectShop(); await f.selectFile();
     f.summary().setOrderName('Cash order'); f.summary().setPaymentMethod('CASH_ON_PICKUP'); f.render();
-    await f.summary()[operation]();
+    await (operation === 'onPreview' ? f.submit() : f.summary().onSaveDraft());
     assert.equal(f.calls[0][8],'CASH_ON_PICKUP');
   }
   for (const replacement of [false,true]) {
-    for (const operation of ['onSubmit','onSaveDraft']) {
+    for (const operation of ['onPreview','onSaveDraft']) {
       const f = fixture('edit', false, { paymentMethod:'CASH_ON_PICKUP' });
       assert.equal(f.summary().paymentMethod,'CASH_ON_PICKUP');
       if (replacement) { button(f.tree(),'Remove file').props.onClick(); f.render(); await f.selectFile(); }
-      await f.summary()[operation]();
+      await (operation === 'onPreview' ? f.submit() : f.summary().onSaveDraft());
       assert.equal(f.calls[0][2].paymentMethod,'CASH_ON_PICKUP');
       assert.equal(f.calls[0][1],'draft','Replacing a file keeps the same draft');
     }
@@ -248,14 +252,14 @@ for (const kind of ['new', 'edit']) {
     assert.equal(f.summary().isReady, false);
     assert.equal(f.upload().validationResult.code,'UNSUPPORTED_FILE');
     assert.equal(f.summary().copies,3); assert.equal(f.summary().orientation,'LANDSCAPE');
-    await f.summary().onSubmit(); assert.equal(f.calls.length,0);
+    await f.submit(); assert.equal(f.calls.length,0);
     await f.selectFile(); assert.equal(f.summary().isReady,true);
   });
   test(`${kind}: server file failures remain inline and prevent submission`, async () => {
     const f = await preparedForm(kind);
     const method = kind === 'new' ? 'submitOrder' : 'submitDraftChanges';
     f.services[method] = async () => { throw documentError('UNREADABLE_FILE'); };
-    await f.summary().onSubmit(); f.render();
+    await f.submit(); f.render();
     assert.equal(f.upload().validationResult.code,'UNREADABLE_FILE');
     assert.equal(f.summary().isReady,false);
     assert.equal(f.calls.length,0);
@@ -267,7 +271,7 @@ for (const kind of ['new', 'edit']) {
     f.services[method] = async (...args) => { keys.push(kind === 'new' ? args[8] : args[4]); throw documentError('CONVERSION_UNAVAILABLE',503); };
     f.setOperationStatus({ status:'failed', retryAllowed:true, error:{ status:503, data:null } });
     f.summary().setCopies(7); f.render();
-    await f.summary().onSubmit(); await f.flush();
+    await f.submit(); await f.flush();
     assert.equal(keys.length,1); assert.equal(f.summary().isReady,true); assert.equal(f.summary().copies,7);
     assert.equal(f.status().phase,'retry');
     f.status().onRetry(); await f.flush(); await f.flush();
@@ -278,7 +282,7 @@ for (const kind of ['new', 'edit']) {
     const method = kind === 'new' ? 'submitOrder' : 'submitDraftChanges';
     let attempts = 0;
     f.services[method] = async () => { attempts++; throw new ApiError('Network failed',0,undefined,'connection'); };
-    await f.summary().onSubmit(); await f.flush();
+    await f.submit(); await f.flush();
     assert.equal(attempts,1); assert.equal(f.operationReads(),1);
     assert.equal(f.status().phase,'retry');
     assert.equal(f.summary().isReady,true);
@@ -305,22 +309,84 @@ for (const kind of ['new', 'edit']) {
     const f = await preparedForm(kind);
     let resolve, attempts=0;
     f.services[kind === 'new' ? 'submitOrder' : 'submitDraftChanges'] = () => { attempts++; return new Promise(done => { resolve=done; }); };
-    const submit = f.summary().onSubmit;
+    const submit = f.openPreview().onConfirm;
     const pending = submit(); await submit(); await new Promise(done => setImmediate(done)); assert.equal(attempts,1);
     resolve({orderId:'created'}); await pending;
   });
 }
-for (const operation of ['onSubmit', 'onSaveDraft']) {
+for (const operation of ['onPreview', 'onSaveDraft']) {
   test(`draft ${operation}: replacing a file changes the existing draft in one request`, async () => {
     const f = await preparedForm('edit');
     button(f.tree(),'Remove file').props.onClick(); f.render(); await f.selectFile();
-    await f.summary()[operation](); await f.flush();
+    await (operation === 'onPreview' ? f.submit() : f.summary().onSaveDraft()); await f.flush();
     assert.equal(f.calls.length,1);
-    assert.equal(f.calls[0][0],operation === 'onSubmit' ? 'submitDraft' : 'update');
+    assert.equal(f.calls[0][0],operation === 'onPreview' ? 'submitDraft' : 'update');
     assert.equal(f.calls[0][1],'draft');
     assert.equal(f.calls[0][3].name,'four.pdf');
   });
 }
+
+for (const kind of ['new', 'edit']) {
+  test(`${kind}: preview and back are read-only, and confirmation sends the reviewed choices`, async () => {
+    const f = await preparedForm(kind);
+    const first = f.openPreview();
+    assert.equal(first.preview.fields.paymentMethod, 'GCASH');
+    assert.equal(first.preview.fileName, 'four.pdf');
+    assert.equal(first.preview.estimatedTotal, f.summary().estimate.total);
+    assert.equal(f.calls.length, 0);
+    first.onBack();
+    f.render();
+    assert.equal(f.preview(), undefined);
+    assert.equal(f.calls.length, 0);
+
+    f.summary().setPaymentMethod('CASH_ON_PICKUP');
+    f.summary().setOrderName('Reviewed order');
+    f.render();
+    const second = f.openPreview();
+    assert.equal(second.preview.fields.paymentMethod, 'CASH_ON_PICKUP');
+    assert.equal(second.preview.fields.orderName, 'Reviewed order');
+    assert.equal(f.calls.length, 0);
+    await second.onConfirm();
+    assert.equal(f.calls.length, 1);
+    if (kind === 'new') {
+      assert.equal(f.calls[0][2], second.preview.file);
+      assert.equal(f.calls[0][8], 'CASH_ON_PICKUP');
+    } else {
+      assert.equal(second.preview.storedFileUrl, 'stored.pdf');
+      assert.equal(f.calls[0][2].paymentMethod, 'CASH_ON_PICKUP');
+      assert.equal(f.calls[0][3], null);
+    }
+  });
+}
+
+test('a new DOCX can be reviewed before its page count and price are calculated', async () => {
+  const f = await preparedForm('new');
+  button(f.tree(), 'Remove file').props.onClick();
+  f.render();
+  await f.selectFile(new File(['fixture'], 'report.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }));
+  assert.equal(f.summary().pricingPending, true);
+  assert.equal(f.summary().estimate, null);
+  assert.equal(f.openPreview().preview.fileName, 'report.docx');
+  assert.equal(f.calls.length, 0);
+});
+
+test('changing payment after a duplicate warning requires a fresh review', async () => {
+  const f = await preparedForm('new');
+  let attempts = 0;
+  f.services.submitOrder = async () => {
+    attempts += 1;
+    throw new ApiError('Possible duplicate', 409, { code: 'POSSIBLE_DUPLICATE', orderId: 'previous' });
+  };
+  await f.submit();
+  f.render();
+  assert.equal(f.status().phase, 'duplicate');
+  f.summary().setPaymentMethod('CASH_ON_PICKUP');
+  f.render();
+  f.status().onSubmitAnyway();
+  f.render();
+  assert.equal(f.preview().preview.fields.paymentMethod, 'CASH_ON_PICKUP');
+  assert.equal(attempts, 1);
+});
 
 for (const kind of ['new','edit']) {
   test(`${kind}: newer selection wins when the older PDF read finishes last`, async () => {
