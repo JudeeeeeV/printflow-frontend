@@ -88,7 +88,7 @@ export const authService = {
    });
    
    if (error) throw toAuthError(error);
-   return { message: 'A new verification code has been sent.' };
+   return { message: "If this email isn't registered, a new code has been sent." };
  },
 
  async login(payload: LoginPayload): Promise<AuthResponse> {
