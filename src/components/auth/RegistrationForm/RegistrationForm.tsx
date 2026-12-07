@@ -6,7 +6,7 @@ import {
 } from "../../../hooks/useRetryCountdown";
 import { EmailVerification } from "./EmailVerification";
 import React, { useState } from "react";
-import { View, ViewOff } from "@carbon/icons-react";
+import { View, ViewOff, Checkmark } from "@carbon/icons-react";
 import { AuthErrorMessage } from "../AuthErrorMessage/AuthErrorMessage";
 import { EmailInput } from "../EmailInput/EmailInput";
 import {
@@ -35,33 +35,19 @@ export const RegistrationForm: React.FC<{ onSignIn: () => void }> = ({
   const [password, setPassword] = useState("");
   const [passwordTouched, setPasswordTouched] = useState(false);
   const [confirmTouched, setConfirmTouched] = useState(false);
-  const passwordValid =
-    password.length >= 8 &&
-    password.length <= 128 &&
-    /[A-Z]/.test(password) &&
-    /[a-z]/.test(password) &&
-    /[0-9]/.test(password) &&
-    /[^A-Za-z0-9\s]/.test(password);
-  // Show progress before every registration requirement is met.
-  // Strength is an estimate based on length and character variety;
-  // passwordValid separately controls whether registration is allowed.
-  const characterTypes = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^A-Za-z0-9\s]/].filter(
-    (pattern) => pattern.test(password),
-  ).length;
-  const strength =
-    passwordValid && password.length >= 12
-      ? 3
-      : password.length >= 8 && characterTypes >= 2
-        ? 2
-        : 1;
-  const strengthLabel = ["Weak", "Medium", "Strong"][strength - 1];
-  const strengthColor = ["bg-red-500", "bg-amber-500", "bg-green-600"][
-    strength - 1
+  const passwordRequirements = [
+    { label: "At least 8 characters long", met: password.length >= 8 },
+    { label: "Contains an uppercase letter", met: /[A-Z]/.test(password) },
+    { label: "Contains a lowercase letter", met: /[a-z]/.test(password) },
+    { label: "Contains a number", met: /[0-9]/.test(password) },
+    {
+      label: "Contains a special character",
+      met: /[^A-Za-z0-9\s]/.test(password),
+    },
   ];
-  const passwordError =
-    passwordTouched && !passwordValid
-      ? "Use 8 or more characters with uppercase, lowercase, a number and a symbol."
-      : null;
+  const passwordValid =
+    password.length <= 128 && passwordRequirements.every((req) => req.met);
+  const passwordError = passwordTouched && !passwordValid;
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
@@ -215,18 +201,14 @@ export const RegistrationForm: React.FC<{ onSignIn: () => void }> = ({
             minLength={8}
             maxLength={128}
             autoComplete="new-password"
-            aria-describedby={
-              password
-                ? "password-strength password-feedback"
-                : "password-feedback"
-            }
-            aria-invalid={Boolean(passwordError)}
+            aria-describedby="password-feedback"
+            aria-invalid={passwordError}
             onBlur={() => setPasswordTouched(true)}
             id="password"
             type={showPassword ? "text" : "password"}
             className={`w-full pl-4 pr-12 py-3 text-base text-carbon-gray-100 bg-white outline-hidden transition-all duration-200 ease-out ring-inset ${
               passwordError
-                ? "ring-4 ring-black font-bold animate-shake"
+                ? "ring-2 ring-black font-bold animate-shake"
                 : "ring-1 ring-gray-300 focus:outline focus:outline-2 focus:-outline-offset-2 focus:outline-carbon-blue-60"
             }`}
             placeholder="Create a password"
@@ -249,33 +231,31 @@ export const RegistrationForm: React.FC<{ onSignIn: () => void }> = ({
         </div>
       </div>
 
-      {password && (
-        <div
-          id="password-strength"
-          className="-mt-2 mb-3"
-          role="status"
-          aria-live="polite"
-        >
-          <div className="flex gap-1 mb-2" aria-hidden="true">
-            {[1, 2, 3].map((segment) => (
-              <span
-                key={segment}
-                className={`h-1 flex-1 rounded-full ${segment <= strength ? strengthColor : "bg-gray-200"}`}
-              />
-            ))}
+      <div
+        id="password-feedback"
+        className="mb-3 bg-gray-50 p-3 text-sm space-y-1.5 border border-gray-100"
+      >
+        <p className="font-semibold text-gray-700 mb-2 text-xs uppercase tracking-wider">
+          Password Requirements:
+        </p>
+        {passwordRequirements.map((req) => (
+          <div
+            key={req.label}
+            className={`flex items-center space-x-2 ${
+              req.met
+                ? "text-green-600 font-medium"
+                : passwordError
+                  ? "text-red-600"
+                  : "text-gray-500"
+            }`}
+          >
+            <Checkmark
+              size={16}
+              className={req.met ? "opacity-100" : "opacity-30"}
+            />
+            <span>{req.label}</span>
           </div>
-          <p className="text-xs text-gray-500">
-            Password strength:{" "}
-            <span className="font-semibold">{strengthLabel}</span>
-          </p>
-        </div>
-      )}
-      <div id="password-feedback">
-        {passwordError && (
-          <p className="mb-4 text-xs text-red-600" role="alert">
-            {passwordError}
-          </p>
-        )}
+        ))}
       </div>
       <div className="mb-3">
         <label
