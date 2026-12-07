@@ -104,10 +104,11 @@ test('signup surfaces SMTP/provider failure instead of showing successful verifi
 
 test('resend preserves the signup email type and address', async () => {
   const f = setup();
-  await f.service.resendCode(payload.email);
+  const result = await f.service.resendCode(payload.email);
   assert.equal(f.calls[0].path, '/auth/v1/resend');
   assert.equal(f.calls[0].body.type, 'signup');
   assert.equal(f.calls[0].body.email, payload.email);
+  assert.equal(result.message, "If this email isn't registered, a new code has been sent.");
 });
 
 test('resend preserves rate-limit feedback for the UI countdown', async () => {

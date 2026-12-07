@@ -173,14 +173,16 @@ function signup(resendCode, captcha) {
 }
 
 test('signup starts with the same resend timer and restarts it after a resend', async () => {
-  const { form, service } = signup(async () => ({ message: 'A new verification code has been sent.' }));
+  const { form, service } = signup(async () => ({ message: "If this email isn't registered, a new code has been sent." }));
   assert.equal(form.countdown.initial[0], 60);
   assert.equal(form.resendButton().props.disabled, true);
+  assert.match(text(form.render()), /If this email isn't already registered, we've sent a verification link\. If you already have an account, check your inbox for a sign-in or password reset option\./);
+  assert.equal(text(form.render()).includes('We sent an 8-digit code to'), false);
   form.countdown.seconds = 0;
   await form.resendButton().props.onClick();
   assert.equal(service.calls, 1);
   assert.deepEqual(form.countdown.starts, [60]);
-  assert.match(text(form.render()), /A new verification code has been sent\./);
+  assert.match(text(form.render()), /If this email isn't registered, a new code has been sent\./);
 });
 
 test('signup explains the hourly email limit and uses the wait Supabase gives', async () => {
